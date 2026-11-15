@@ -10,6 +10,33 @@ env:
   QT_VERSION: "6.11.1"
 
 jobs:
+  engine-offline-tests:
+    runs-on: windows-2025
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.10.9"
+      - name: Restore locked engine environment
+        working-directory: engine
+        run: uv sync --locked --dev
+      - name: Verify destination package and entry points
+        working-directory: engine
+        shell: pwsh
+        run: |
+          uv run --offline python -I -c "import localforge, pathlib; p=pathlib.Path(localforge.__file__).resolve(); expected=pathlib.Path.cwd().joinpath('src').resolve(); assert expected in p.parents, f'unexpected import: {p}'; print(p)"
+          uv run --offline python -m localforge --help
+          uv run --offline python -m localforge.mcp.server --help
+      - name: Run engine offline suite
+        working-directory: engine
+        run: uv run --offline pytest -q
+
   build-and-test:
     runs-on: windows-2025
     strategy:

@@ -1,5 +1,6 @@
 # Core build and packaged artifacts
 /build/
+/build-*/
 /artifacts/
 /tools/
 /cmake-build-*/
@@ -60,3 +61,22 @@ desktop.ini
 .env.*
 *.secret
 *.key
+
+# Python execution engine generated state
+/engine/.venv/
+/engine/.tools/
+/engine/.cache/
+/engine/.pytest_cache/
+/engine/.ruff_cache/
+/engine/**/__pycache__/
+/engine/**/*.py[cod]
+/engine/*.egg-info/
+/engine/build/
+/engine/dist/
+/engine/logs/
+/engine/.test-tmp*/
+/engine/.test-*/
+/engine/.tmp*/
+/engine/pytest-cache-files-*/
+/engine/**/bin/
+/engine/**/obj/
