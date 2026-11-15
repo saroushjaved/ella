@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "created_at": "2026-10-26T19:32:39.817875+00:00",
+  "scope": "documentation organization and ignore patterns only",
+  "archives": {
+    "implementation.md": {
+      "archive": "docs/history/implementation-through-v28-20261027.md",
+      "sha256": "1aed37023ac919201a5b78a3e9d0b8816450bcd55487cd89ed407cb2c4040bf4",
+      "bytes": 27019,
+      "encoding": "legacy mixed bytes; retained without transcoding"
+    },
+    "progress.md": {
+      "archive": "docs/history/progress-through-v28-20261027.md",
+      "sha256": "3d5e152a0d5a5201381410e9e8eb7461aa21095e1e6384c417a651798b8683ff",
+      "bytes": 332303,
+      "encoding": "utf-8"
+    },
+    ".gitignore": {
+      "archive": "docs/history/gitignore-before-cleanup-20261027.txt",
+      "sha256": "7f5cbedc1efe0a48edce1dc672678f4302c95b9a292aecbe1d4f14a991088581",
+      "bytes": 240,
+      "encoding": "utf-8"
+    }
+  },
+  "checkpoint_before_sha256": "292ce60b8b7bdde9190cd1c58effeb8ab8f5560ed94e023b558c85cc831bb69e",
+  "checkpoint_after_sha256": "292ce60b8b7bdde9190cd1c58effeb8ab8f5560ed94e023b558c85cc831bb69e",
+  "approved_plan_sha256": "a45e8ffb31131b0f12606a233cecc54937e5c647011c96a0217896defb78e302",
+  "current_files": {
+    "implementation.md": {
+      "sha256": "e9153bceafab2a2292b8dcec6c9caa69122a103428979146f2e4afa1093594df",
+      "bytes": 5331
+    },
+    "progress.md": {
+      "sha256": "f83f83fe79298515bb4633a3c8c9723a4ee7327415ad570016f91c29537a4c05",
+      "bytes": 4285
+    },
+    ".gitignore": {
+      "sha256": "2e0e1640fc81747a84f82d705b7315bbcf80faf220b2a6bc172852bb229f96c2",
+      "bytes": 272
+    },
+    "docs/README.md": {
+      "sha256": "a74d20f0de1954c06ff9e938a5e6fb281a0053b999bbc9bf47944e101cb1fbc9",
+      "bytes": 1504
+    },
+    "docs/history/README.md": {
+      "sha256": "5f75e2ba580d284d1b4dfccfca3b12a968b235225a159c04406f0e8c7b737edd",
+      "bytes": 1286
+    }
+  },
+  "preserved_paths": [
+    "build/",
+    "logs/",
+    "src/",
+    "tests/",
+    "scripts/",
+    "docs/localforge-approved-plan.md",
+    "docs/m11-v28-worker-finish.md",
+    "docs/m11-v28-linux-diagnostic.md",
+    "docs/linux-executor.toml"
+  ]
+}

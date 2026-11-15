@@ -1,0 +1,112 @@
+{
+  "benchmark_id": "expense_cli",
+  "canonical_task_ids": [
+    "31440498-f699-412b-b237-e7f50931451c",
+    "4f660ef4-f456-4a1e-829a-0b74d6810853",
+    "3bd398e0-fcf3-483e-99c5-9dd0622e5855",
+    "1bcd9ebf-93d9-498f-9435-606571e2250b",
+    "f1c6e71a-49bc-41af-b856-cbcafe611d2b"
+  ],
+  "initial_files": {
+    ".ruff.toml": "[lint.isort]\nknown-first-party = [\"src\"]\n",
+    "README.md": "Build a SQLite-backed expense tracker CLI with integer cents, categorized totals and CSV export.\n\nAcceptance contracts in validation are immutable. Implement only the specified task paths. Use the protected task check.\n",
+    "pytest.ini": "[pytest]\ntestpaths = tests\n",
+    "tests/test_baseline.py": "def test_baseline():\n    assert True\n",
+    "validation/test_amounts.py": "import pytest\n\nfrom src.expense.amounts import *\n\n\ndef test_contract(tmp_path):\n    assert money_cents('12.34') == 1234\n    assert money_cents('0') == 0\n    for value in ('-1', 'NaN', '1.234', 'bad'):\n        with pytest.raises(ValueError):\n            money_cents(value)\n",
+    "validation/test_cli.py": "import contextlib\nimport io\nimport json\n\nfrom src.expense.cli import *\n\n\ndef test_contract(tmp_path):\n    db = str(tmp_path / 'db.sqlite')\n    with contextlib.redirect_stdout(io.StringIO()) as out:\n        assert main(['--db', db, 'add', 'food', '1.25', '--note', 'meal']) == 0\n    with contextlib.redirect_stdout(io.StringIO()) as out:\n        assert main(['--db', db, 'summary']) == 0\n    assert json.loads(out.getvalue()) == {'food': 125}\n",
+    "validation/test_export.py": "from src.expense.export import *\n\n\ndef test_contract(tmp_path):\n    import csv\n    import io\n    text = csv_text([{'id': 1, 'category': 'food', 'cents': 123, 'note': 'a,b'}])\n    assert list(csv.reader(io.StringIO(text))) == [['id', 'category', 'cents', 'note'], ['1', 'food', '123', 'a,b']]\n",
+    "validation/test_storage.py": "import pytest\n\nfrom src.expense.storage import *\n\n\ndef test_contract(tmp_path):\n    ledger = Ledger(tmp_path / 'ledger.db')\n    assert ledger.add('food', 1234, \"quote'\") == 1\n    assert ledger.rows() == [{'id': 1, 'category': 'food', 'cents': 1234, 'note': \"quote'\"}]\n    with pytest.raises(ValueError):\n        ledger.add('', -1, '')\n    ledger.close()\n",
+    "validation/test_summary.py": "from src.expense.summary import *\n\n\ndef test_contract(tmp_path):\n    assert totals([{'category': 'food', 'cents': 100}, {'category': 'food', 'cents': 23}, {'category': 'travel', 'cents': 50}]) == {'food': 123, 'travel': 50}\n    assert totals([]) == {}\n"
+  },
+  "objective": "Build a SQLite-backed expense tracker CLI with integer cents, categorized totals and CSV export.",
+  "plan": {
+    "action": "plan",
+    "schema_version": 1,
+    "summary": "Build a SQLite-backed expense tracker CLI with integer cents, categorized totals and CSV export.",
+    "tasks": [
+      {
+        "dependency_keys": [],
+        "description": "Implement money_cents(text) -> int: positive/zero decimal string with at most two decimals; reject negative, invalid and nonfinite input with ValueError. Read validation/test_amounts.py for the protected contract. Implement src/expense/amounts.py; optional generated tests belong only in tests/test_amounts.py. Run task.amounts, then complete with exactly the changed paths.",
+        "key": "amounts",
+        "priority": 100,
+        "required_check_ids": [
+          "task.amounts"
+        ],
+        "schema_version": 1,
+        "title": "amounts",
+        "write_scope": [
+          "src/expense/amounts.py",
+          "tests/test_amounts.py"
+        ]
+      },
+      {
+        "dependency_keys": [],
+        "description": "Implement Ledger(path), add(category, cents, note) -> integer id, rows() -> ordered dictionaries with id/category/cents/note and close(). Use SQLite and parameterized SQL; reject empty category or negative cents. Read validation/test_storage.py for the protected contract. Implement src/expense/storage.py; optional generated tests belong only in tests/test_storage.py. Run task.storage, then complete with exactly the changed paths.",
+        "key": "storage",
+        "priority": 99,
+        "required_check_ids": [
+          "task.storage"
+        ],
+        "schema_version": 1,
+        "title": "storage",
+        "write_scope": [
+          "src/expense/storage.py",
+          "tests/test_storage.py"
+        ]
+      },
+      {
+        "dependency_keys": [],
+        "description": "Implement totals(rows) -> category-to-cents dictionary sorted by category. Read validation/test_summary.py for the protected contract. Implement src/expense/summary.py; optional generated tests belong only in tests/test_summary.py. Run task.summary, then complete with exactly the changed paths.",
+        "key": "summary",
+        "priority": 98,
+        "required_check_ids": [
+          "task.summary"
+        ],
+        "schema_version": 1,
+        "title": "summary",
+        "write_scope": [
+          "src/expense/summary.py",
+          "tests/test_summary.py"
+        ]
+      },
+      {
+        "dependency_keys": [],
+        "description": "Implement csv_text(rows) -> string using csv.writer, header id,category,cents,note and correct quoting/newlines. Read validation/test_export.py for the protected contract. Implement src/expense/export.py; optional generated tests belong only in tests/test_export.py. Run task.export, then complete with exactly the changed paths.",
+        "key": "export",
+        "priority": 97,
+        "required_check_ids": [
+          "task.export"
+        ],
+        "schema_version": 1,
+        "title": "export",
+        "write_scope": [
+          "src/expense/export.py",
+          "tests/test_export.py"
+        ]
+      },
+      {
+        "dependency_keys": [
+          "amounts",
+          "storage",
+          "summary",
+          "export"
+        ],
+        "description": "Implement main(argv=None) -> 0. argparse accepts --db PATH before command: add CATEGORY AMOUNT --note TEXT, list, summary, export. Print JSON for add/list/summary, CSV for export. main can be called with a list of arguments. Read validation/test_cli.py for the protected contract. Implement src/expense/cli.py; optional generated tests belong only in tests/test_cli.py. Run task.cli, then complete with exactly the changed paths.",
+        "key": "cli",
+        "priority": 96,
+        "required_check_ids": [
+          "task.cli"
+        ],
+        "schema_version": 1,
+        "title": "cli",
+        "write_scope": [
+          "src/expense/cli.py",
+          "tests/test_cli.py"
+        ]
+      }
+    ]
+  },
+  "profile": "python_cli",
+  "required_imports": [],
+  "schema_version": 1
+}
