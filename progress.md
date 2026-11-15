@@ -29,4 +29,16 @@ No inference, paid call, VM operation, generated-code execution, benchmark contr
 
 ## Next step
 
-Implement a production adapter behind `ExecutionService` that launches/locates the LocalForge conductor, translates this narrow contract to its authenticated named-pipe control API, and maps durable status/cancellation back to the existing events. Keep real execution behind explicit user confirmation and retain the fake adapter for offline tests.
+Add a validated in-product configuration flow that selects an existing LocalForge state root/project and can start the pinned conductor with explicit assets/configuration. Keep project initialization and plan creation outside the narrow execution protocol.
+
+## Real adapter — 2026-11-15
+
+- `localforge.integration.real_engine` maps the existing contract to authenticated conductor `status`, `run`/`resume`, and `cancel` operations for one preconfigured project.
+- The bridge never accepts repository paths, project IDs, commands, plans, or arbitrary arguments from UI messages. It never initializes projects or starts a conductor.
+- Qt real mode requires `ELLA_LOCALFORGE_STATE_ROOT` and a UUIDv4 `ELLA_LOCALFORGE_PROJECT_ID`; missing configuration fails closed. A per-run confirmation is required in the panel.
+- `engine/.venv/Scripts/python.exe -m pytest -q engine/tests/integration`: 12 passed in 0.39 seconds. Tests use injected typed responses and issue no real conductor/model work.
+- `ctest --test-dir build-dev --output-on-failure -R ella_execution_service_tests`: passed in 3.68 seconds, including fail-closed real-mode configuration.
+- `./scripts/check.ps1 -Component Ella`: exit 0; build succeeded and 3/3 Qt tests passed in 6.93 seconds.
+- Integration plus existing IPC/MCP regression (`engine/tests/integration`, `engine/tests/m10/test_ipc.py`, `engine/tests/m11/test_mcp.py`): 128 passed in 0.94 seconds.
+
+No inference, paid call, VM operation, generated-code execution, benchmark controller, or real project mutation was performed. M11/release acceptance remains open.

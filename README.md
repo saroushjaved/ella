@@ -42,6 +42,17 @@ Run `build-dev\appSecondBrain.exe`; the historical executable name remains for u
 
 To demonstrate the integration, keep `engine/.venv` synchronized, launch `build-dev\appSecondBrain.exe`, select **Execution lab**, choose a deterministic scenario, and run or cancel a simulation. The app owns the fake endpoint (`python -I -m localforge.integration.fake_engine`) and shuts it down with the desktop process.
 
+To connect the panel to one existing LocalForge project and conductor, set the fixed configuration before launch:
+
+```powershell
+$env:ELLA_ENGINE_MODE = 'real'
+$env:ELLA_LOCALFORGE_STATE_ROOT = 'D:\path\to\existing-state'
+$env:ELLA_LOCALFORGE_PROJECT_ID = '00000000-0000-4000-8000-000000000000'
+.\build-dev\appSecondBrain.exe
+```
+
+Real mode performs a read-only health/status request at connection. It never initializes a project or starts a conductor. Run/resume remains disabled until the user explicitly confirms the configured project in the panel. The task text is a local user-facing description; project authority remains the preconfigured UUID and LocalForge's durable state.
+
 See [architecture](docs/architecture.md), [roadmap](docs/roadmap.md), [Windows developer setup](docs/developer-setup-windows.md), and the [migration report](docs/migration/consolidation-2026-11-15.md).
 
 ELLA is Apache-2.0 licensed. Dependencies and optional models retain their own licenses; see [third-party notices](docs/THIRD-PARTY-NOTICES.md).

@@ -13,7 +13,8 @@
 - [x] Add fake lifecycle, health, capability, request, progress, cancellation, and result contracts.
 - [x] Add a desktop service/client and narrow simulation UI.
 - [x] Prove the round trip with deterministic fake-engine scenarios.
-- [ ] Add a real adapter that maps the same interface to authenticated LocalForge conductor operations and durable status.
+- [x] Add a real adapter that maps the same interface to authenticated LocalForge conductor status, run/resume, cancellation, and durable progress for one preconfigured project.
+- [ ] Add in-product, validated project selection and conductor lifecycle setup without expanding the protocol to arbitrary paths or commands.
 
 ## 3. General assistant coordination and memory
 

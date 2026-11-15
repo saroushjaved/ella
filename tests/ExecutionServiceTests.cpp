@@ -10,6 +10,7 @@ private slots:
  void simulatedFailure(){ ExecutionService service; QTRY_VERIFY_WITH_TIMEOUT(service.available(),3000); service.startSimulation("test","failure"); QTRY_COMPARE_WITH_TIMEOUT(service.taskState(),QString("failed"),3000); QVERIFY(service.resultText().contains("simulated failure")); }
  void malformedResponse(){ ExecutionService service; QTRY_VERIFY_WITH_TIMEOUT(service.available(),3000); service.startSimulation("test","malformed"); QTRY_COMPARE_WITH_TIMEOUT(service.taskState(),QString("failed"),3000); QVERIFY(service.resultText().contains("malformed")); }
  void processDisconnect(){ ExecutionService service; QTRY_VERIFY_WITH_TIMEOUT(service.available(),3000); service.startSimulation("test","disconnect"); QTRY_COMPARE_WITH_TIMEOUT(service.taskState(),QString("failed"),3000); QVERIFY(service.resultText().contains("disconnected")); }
+ void realModeRequiresExplicitConfiguration(){ qputenv("ELLA_ENGINE_MODE","real"); qunsetenv("ELLA_LOCALFORGE_STATE_ROOT"); qunsetenv("ELLA_LOCALFORGE_PROJECT_ID"); ExecutionService service; QVERIFY(!service.simulationMode()); QCOMPARE(service.connectionState(),QString("unavailable")); qputenv("ELLA_ENGINE_MODE","fake"); }
 };
 QTEST_MAIN(ExecutionServiceTests)
 #include "ExecutionServiceTests.moc"

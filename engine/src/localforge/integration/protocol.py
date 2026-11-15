@@ -44,7 +44,7 @@ def validate_request(message: dict[str, Any]) -> None:
     validate_common(message)
     kind = message["type"]
     allowed = {"hello": {"type", "protocol_version", "request_id", "client"},
-               "start": {"type", "protocol_version", "request_id", "task", "scenario"},
+               "start": {"type", "protocol_version", "request_id", "task", "scenario", "confirmed"},
                "cancel": {"type", "protocol_version", "request_id", "target_request_id"},
                "shutdown": {"type", "protocol_version", "request_id"}}
     if kind not in allowed or set(message) - allowed[kind]:
@@ -52,6 +52,8 @@ def validate_request(message: dict[str, Any]) -> None:
     if kind == "start":
         task, scenario = message.get("task"), message.get("scenario")
         if type(task) is not str or not 1 <= len(task) <= MAX_TASK_CHARS or scenario not in SCENARIOS:
+            raise ProtocolError("invalid_start")
+        if "confirmed" in message and type(message["confirmed"]) is not bool:
             raise ProtocolError("invalid_start")
     if kind == "cancel" and (type(message.get("target_request_id")) is not str or not REQUEST_ID.fullmatch(message["target_request_id"])):
         raise ProtocolError("invalid_cancel")

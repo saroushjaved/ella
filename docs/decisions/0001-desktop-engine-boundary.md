@@ -7,7 +7,7 @@ Status: accepted for the fake-engine integration slice
 
 ELLA owns a child engine process and exchanges one UTF-8 JSON object per line over private standard-input and standard-output pipes. Protocol version `1` is negotiated by a `hello` request before task controls are enabled. This is the smallest asynchronous transport supported directly by Qt and Python. It creates no listener, inherits current-user process isolation, and gives ELLA unambiguous process ownership and shutdown behavior.
 
-The production adapter will implement the same contract while bridging validated requests to LocalForge's authenticated current-user named pipe. The fake endpoint never imports the conductor or performs real work.
+The production adapter implements the same contract in `localforge.integration.real_engine`, bridging only validated status, run/resume, and cancellation requests to LocalForge's authenticated current-user named pipe. It is pinned at startup to one existing state root and project UUID, never accepts paths or project identity from UI messages, and requires explicit confirmation for each run. It does not initialize projects or start a conductor. The fake endpoint never imports the conductor or performs real work.
 
 ## Contract
 
