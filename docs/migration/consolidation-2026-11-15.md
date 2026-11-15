@@ -26,6 +26,7 @@ The Python package remains `localforge`; the `localforge` CLI and MCP module ent
 All commands below ran from the canonical destination unless noted.
 
 - Import reconciliation: 468 files, 4,081,802 bytes; every unedited destination file matched its pre-import SHA-256. The two active documentation edits are separately identified below.
+- The apparent 468-manifest/462-tracked difference is exactly six generated `src/localforge.egg-info` files (`PKG-INFO`, `SOURCES.txt`, `dependency_links.txt`, `entry_points.txt`, `requires.txt`, and `top_level.txt`). They are reproducible packaging metadata covered by ignore rules; all required source and configuration files are tracked.
 - Environment: `uv sync --locked --dev --offline` created `engine/.venv` with Python 3.12.12 and the locked packages. The old environment was not copied. The old uv cache/interpreter were used only as offline bootstrap inputs.
 - Package origin: isolated import resolved to `engine/src/localforge/__init__.py`. `python -m localforge --help` and `python -m localforge.mcp.server --help` exited 0 without launching work.
 - Focused recovery regression: 2 passed.

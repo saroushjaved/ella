@@ -1,0 +1,57 @@
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+PROTOCOL_VERSION = 1
+MAX_FRAME_BYTES = 65_536
+MAX_TASK_CHARS = 4_096
+REQUEST_ID = re.compile(r"^[A-Za-z0-9-]{1,64}$")
+SCENARIOS = ("success", "failure", "cancellation", "timeout", "malformed", "disconnect")
+
+class ProtocolError(ValueError):
+    pass
+
+def encode(message: dict[str, Any]) -> bytes:
+    validate_common(message)
+    data = json.dumps(message, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8") + b"\n"
+    if len(data) > MAX_FRAME_BYTES:
+        raise ProtocolError("frame_too_large")
+    return data
+
+def decode(frame: bytes) -> dict[str, Any]:
+    if not frame or len(frame) > MAX_FRAME_BYTES or not frame.endswith(b"\n"):
+        raise ProtocolError("invalid_frame")
+    try:
+        value = json.loads(frame)
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ProtocolError("malformed_json") from exc
+    if type(value) is not dict:
+        raise ProtocolError("message_not_object")
+    validate_common(value)
+    return value
+
+def validate_common(message: dict[str, Any]) -> None:
+    if type(message.get("protocol_version")) is not int or message["protocol_version"] != PROTOCOL_VERSION:
+        raise ProtocolError("version_mismatch")
+    if type(message.get("request_id")) is not str or not REQUEST_ID.fullmatch(message["request_id"]):
+        raise ProtocolError("invalid_request_id")
+    if type(message.get("type")) is not str:
+        raise ProtocolError("invalid_type")
+
+def validate_request(message: dict[str, Any]) -> None:
+    validate_common(message)
+    kind = message["type"]
+    allowed = {"hello": {"type", "protocol_version", "request_id", "client"},
+               "start": {"type", "protocol_version", "request_id", "task", "scenario"},
+               "cancel": {"type", "protocol_version", "request_id", "target_request_id"},
+               "shutdown": {"type", "protocol_version", "request_id"}}
+    if kind not in allowed or set(message) - allowed[kind]:
+        raise ProtocolError("invalid_request")
+    if kind == "start":
+        task, scenario = message.get("task"), message.get("scenario")
+        if type(task) is not str or not 1 <= len(task) <= MAX_TASK_CHARS or scenario not in SCENARIOS:
+            raise ProtocolError("invalid_start")
+    if kind == "cancel" and (type(message.get("target_request_id")) is not str or not REQUEST_ID.fullmatch(message["target_request_id"])):
+        raise ProtocolError("invalid_cancel")
