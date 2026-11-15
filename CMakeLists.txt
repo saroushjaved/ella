@@ -31,6 +31,8 @@ add_library(ellaCore STATIC
     src/core/Types.h
     src/core/WorkspaceService.cpp
     src/core/WorkspaceService.h
+    src/execution/ExecutionService.cpp
+    src/execution/ExecutionService.h
     src/database/DatabaseManager.cpp
     src/database/DatabaseManager.h
     src/library/AnnotationRepository.cpp
@@ -98,6 +100,7 @@ qt_add_qml_module(appSecondBrain
         src/ui/ReaderPage.qml
         src/ui/HomePage.qml
         src/ui/MediaPreviewPanel.qml
+        src/ui/ExecutionPage.qml
     RESOURCES
         src/ui/assets/ASSET_MANIFEST.md
         packaging/assets/ella_icon.ico
@@ -139,6 +142,12 @@ if(BUILD_TESTING)
             set_tests_properties(ella_${test}_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
         endif()
     endforeach()
+    add_executable(ellaExecutionServiceTests tests/ExecutionServiceTests.cpp)
+    target_link_libraries(ellaExecutionServiceTests PRIVATE ellaCore Qt6::Test)
+    add_test(NAME ella_execution_service_tests COMMAND ellaExecutionServiceTests)
+    set_tests_properties(ella_execution_service_tests PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;ELLA_FAKE_ENGINE_PYTHON=${CMAKE_SOURCE_DIR}/engine/.venv/Scripts/python.exe"
+        TIMEOUT 30)
 endif()
 if(BUILD_TESTING AND ELLA_BUILD_SCALE_BENCHMARKS)
     add_executable(ellaRetrievalBenchmark tests/RetrievalBenchmark.cpp)

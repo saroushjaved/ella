@@ -21,6 +21,7 @@
 
 #include "core/AppConfig.h"
 #include "core/WorkspaceService.h"
+#include "execution/ExecutionService.h"
 #include "library/LibraryService.h"
 #include "components/ComponentManager.h"
 #include "database/DatabaseManager.h"
@@ -168,6 +169,7 @@ int main(int argc, char *argv[])
 
     ComponentManager componentManager;
     WorkspaceService workspaceService;
+    ExecutionService executionService;
     FileListModel fileListModel;
     NoteManager noteManager;
     RichTextFormatter richTextFormatter;
@@ -221,6 +223,7 @@ int main(int argc, char *argv[])
     engine.setImportPathList(importPaths);
     engine.rootContext()->setContextProperty("fileListModel", &fileListModel);
     engine.rootContext()->setContextProperty("workspaceService", &workspaceService);
+    engine.rootContext()->setContextProperty("executionService", &executionService);
     engine.rootContext()->setContextProperty("libraryService", &libraryService);
     engine.rootContext()->setContextProperty("componentManager", &componentManager);
     engine.rootContext()->setContextProperty("semanticSearchService", &semanticSearchService);

@@ -50,6 +50,7 @@ ApplicationWindow {
         stack.replace(notesComponent, {initialNoteId: fileId === undefined ? -1 : fileId})
     }
     function showSettings() { if (!leaveCurrentPage()) return; section = "settings"; stack.replace(settingsComponent) }
+    function showExecution() { if (!leaveCurrentPage()) return; section = "execution"; stack.replace(executionComponent) }
     function openReader(fileId, anchor) {
         const details = fileListModel.getDetailsById(fileId)
         if (!details.id) { notify("This source is no longer in the library."); return }
@@ -96,7 +97,7 @@ ApplicationWindow {
                 EllaButton { tokens: theme; text: "+  Add sources"; tone: "primary"; Layout.fillWidth: true; onClicked: importer.openChooser() }
                 Item { Layout.preferredHeight: 16 }
                 Repeater {
-                    model: [{key:"home",label:"Overview",icon:"⌂"},{key:"library",label:"Library",icon:"▤"},{key:"favorites",label:"Favorites",icon:"☆"},{key:"collections",label:"Collections",icon:"▱"},{key:"notes",label:"Notes",icon:"✎"}]
+                    model: [{key:"home",label:"Overview",icon:"⌂"},{key:"library",label:"Library",icon:"▤"},{key:"favorites",label:"Favorites",icon:"☆"},{key:"collections",label:"Collections",icon:"▱"},{key:"notes",label:"Notes",icon:"✎"},{key:"execution",label:"Execution lab",icon:"▷"}]
                     delegate: ItemDelegate {
                         required property var modelData
                         Layout.fillWidth: true; implicitHeight: 44
@@ -110,6 +111,7 @@ ApplicationWindow {
                         onClicked: {
                             if (modelData.key === "home") window.showHome()
                             else if (modelData.key === "notes") window.showNotes()
+                            else if (modelData.key === "execution") window.showExecution()
                             else window.showLibrary("", modelData.key)
                         }
                     }
@@ -152,6 +154,7 @@ ApplicationWindow {
     Component { id: readerComponent; ReaderPage { darkMode: preferences.darkMode; navigationStack: stack; onRequestBack: { stack.pop(); window.section = window.sectionBeforeReader } onSourceNoteCreated: function(id) { window.showNotes(id) } onOpenRelatedSource: function(id, anchor) { window.openReader(id, anchor) } } }
     Component { id: notesComponent; NotesPage { darkMode: preferences.darkMode; onOpenSource: function(id) { window.openReader(id) } onNotify: function(message) { window.notify(message) } } }
     Component { id: settingsComponent; SettingsPage { darkMode: preferences.darkMode; reducedMotion: preferences.reducedMotion; onDarkModeRequested: function(value) { preferences.darkMode = value } onReducedMotionRequested: function(value) { preferences.reducedMotion = value } onAddSources: importer.openChooser(); onNotify: function(message) { window.notify(message) } } }
+    Component { id: executionComponent; ExecutionPage { darkMode: preferences.darkMode } }
 
     ImportDialog { id: importer; darkMode: preferences.darkMode; onImportStarted: { preferences.onboardingComplete = true; activity.open() } }
     ActivityDrawer { id: activity; darkMode: preferences.darkMode; width: Math.min(440, window.width * 0.6); height: window.height; edge: Qt.RightEdge }

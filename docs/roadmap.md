@@ -7,12 +7,13 @@
 - Establish shared instructions, status, CI, and a root check command.
 - Preserve the old Handler directory as read-only migration evidence.
 
-## 2. ELLA-to-engine runtime integration — next
+## 2. ELLA-to-engine runtime integration — fake slice complete
 
-- Specify a minimal versioned local protocol and threat model.
-- Add an engine lifecycle adapter with health, capability, request, progress, cancellation, and result contracts.
-- Add a desktop service/client and a narrow UI execution surface.
-- Prove end-to-end behavior using a fake engine before enabling real execution.
+- [x] Specify a minimal versioned local protocol and threat model.
+- [x] Add fake lifecycle, health, capability, request, progress, cancellation, and result contracts.
+- [x] Add a desktop service/client and narrow simulation UI.
+- [x] Prove the round trip with deterministic fake-engine scenarios.
+- [ ] Add a real adapter that maps the same interface to authenticated LocalForge conductor operations and durable status.
 
 ## 3. General assistant coordination and memory
 

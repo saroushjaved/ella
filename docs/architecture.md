@@ -10,8 +10,10 @@ The repository root contains the existing Qt/QML application. Its C++ services o
 
 `engine/` contains the Python package `localforge`. It owns deterministic orchestration, durable execution state, repository/worktree operations, typed agent tools, verification, sandbox boundaries, model-provider interfaces, recovery, CLI, and MCP surfaces. It retains its own `pyproject.toml`, lockfile, tests, scripts, and detailed historical handoffs.
 
-## Boundary status
+## Desktop execution boundary
 
-There is currently no runtime bridge. The desktop application must not silently launch work or import from the historical Handler checkout. A future integration should define a versioned, authenticated local protocol; explicit lifecycle and cancellation; bounded requests; observable progress; and a clear separation between user knowledge data and engine operational state. Both components must remain independently testable.
+The first integration slice is a deterministic fake endpoint owned by the desktop process. `ExecutionService` communicates asynchronously over private standard I/O pipes using the versioned, bounded contract in [ADR 0001](decisions/0001-desktop-engine-boundary.md). UI, transport/lifecycle, protocol validation, and simulation behavior remain separate. The endpoint exposes no shell or filesystem operations and performs no inference or mutation.
+
+The next production adapter will preserve the UI-facing contract and bridge it to LocalForge's current-user authenticated named pipe and durable operation model. It must not import from the historical Handler checkout or bypass the conductor's security boundaries.
 
 Large or machine-specific assets—VM disks, model weights, live databases, qualification trees, and operational logs—remain external and must be supplied through explicit configuration rather than committed paths.

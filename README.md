@@ -5,7 +5,7 @@ ELLA is a private, local-first personal-assistant product for Windows. This repo
 - The existing C++/Qt/QML application indexes local folders, searches and previews sources, and creates source-linked Markdown knowledge.
 - `engine/` contains LocalForge, the deterministic Python execution engine with its existing CLI and MCP interfaces.
 
-The two components share one repository and roadmap, but they are not yet connected at runtime. This consolidation does not add voice, an assistant coordinator, or a desktop-to-engine bridge.
+The desktop now includes a simulation-only execution lab connected to a deterministic fake engine. It proves the local protocol and lifecycle without model calls, code execution, VM work, or project mutations.
 
 ## What works today
 
@@ -39,6 +39,8 @@ Pop-Location
 ```
 
 Run `build-dev\appSecondBrain.exe`; the historical executable name remains for upgrade compatibility. `uv run --offline localforge --help` and `uv run --offline python -m localforge.mcp.server --help` inspect engine entry points without starting work.
+
+To demonstrate the integration, keep `engine/.venv` synchronized, launch `build-dev\appSecondBrain.exe`, select **Execution lab**, choose a deterministic scenario, and run or cancel a simulation. The app owns the fake endpoint (`python -I -m localforge.integration.fake_engine`) and shuts it down with the desktop process.
 
 See [architecture](docs/architecture.md), [roadmap](docs/roadmap.md), [Windows developer setup](docs/developer-setup-windows.md), and the [migration report](docs/migration/consolidation-2026-11-15.md).
 
