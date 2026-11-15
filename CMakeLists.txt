@@ -146,7 +146,7 @@ if(BUILD_TESTING)
     target_link_libraries(ellaExecutionServiceTests PRIVATE ellaCore Qt6::Test)
     add_test(NAME ella_execution_service_tests COMMAND ellaExecutionServiceTests)
     set_tests_properties(ella_execution_service_tests PROPERTIES
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;ELLA_FAKE_ENGINE_PYTHON=${CMAKE_SOURCE_DIR}/engine/.venv/Scripts/python.exe"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;ELLA_ENGINE_MODE=simulation;ELLA_FAKE_ENGINE_PYTHON=${CMAKE_SOURCE_DIR}/engine/.venv/Scripts/python.exe"
         TIMEOUT 30)
 endif()
 if(BUILD_TESTING AND ELLA_BUILD_SCALE_BENCHMARKS)

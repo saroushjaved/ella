@@ -3,21 +3,34 @@
 #include <QDir>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QFileInfo>
+#include <QRegularExpression>
+#include <QSettings>
+#include <QUrl>
 
 namespace { constexpr int MaxFrame = 65536; constexpr int TimeoutMs = 1800; }
 
 ExecutionService::ExecutionService(QObject* parent): QObject(parent) {
-    m_simulationMode = qEnvironmentVariable("ELLA_ENGINE_MODE").compare("real", Qt::CaseInsensitive) != 0;
+    QSettings settings;
+    const QString environmentMode=qEnvironmentVariable("ELLA_ENGINE_MODE");
+    m_simulationMode = environmentMode.isEmpty() ? settings.value("execution/mode","simulation").toString() != "real" : environmentMode.compare("real",Qt::CaseInsensitive)!=0;
+    m_stateRoot=qEnvironmentVariable("ELLA_LOCALFORGE_STATE_ROOT",settings.value("execution/stateRoot").toString());
+    m_assetsRoot=qEnvironmentVariable("ELLA_LOCALFORGE_ASSETS_ROOT",settings.value("execution/assetsRoot").toString());
+    m_projectId=qEnvironmentVariable("ELLA_LOCALFORGE_PROJECT_ID",settings.value("execution/projectId").toString());
+    m_configFile=qEnvironmentVariable("ELLA_LOCALFORGE_CONFIG",settings.value("execution/configFile").toString());
     if (!m_simulationMode) m_status = "Connect to the configured LocalForge project.";
     m_process.setProcessChannelMode(QProcess::SeparateChannels);
     connect(&m_process,&QProcess::readyReadStandardOutput,this,&ExecutionService::readOutput);
     connect(&m_process,qOverload<int,QProcess::ExitStatus>(&QProcess::finished),this,&ExecutionService::processFinished);
+    connect(&m_conductor,qOverload<int,QProcess::ExitStatus>(&QProcess::finished),this,[this](int code,QProcess::ExitStatus){m_conductorState=QString("stopped (%1)").arg(code);emit conductorStateChanged();QTimer::singleShot(100,this,&ExecutionService::restartEndpoint);});
     m_timeout.setSingleShot(true); connect(&m_timeout,&QTimer::timeout,this,&ExecutionService::timedOut);
     ensureStarted();
 }
 ExecutionService::~ExecutionService(){
     if(m_process.state()!=QProcess::NotRunning){ send({{"protocol_version",1},{"request_id",nextId("shutdown")},{"type","shutdown"}}); m_process.closeWriteChannel(); if(!m_process.waitForFinished(500)){m_process.terminate(); if(!m_process.waitForFinished(500)) m_process.kill(); m_process.waitForFinished(500);} }
+    if(m_conductor.state()!=QProcess::NotRunning){m_conductor.terminate();if(!m_conductor.waitForFinished(1500)){m_conductor.kill();m_conductor.waitForFinished(500);}}
 }
+QVariantMap ExecutionService::configuration() const { return {{"mode",m_simulationMode?"simulation":"real"},{"stateRoot",m_stateRoot},{"assetsRoot",m_assetsRoot},{"projectId",m_projectId},{"configFile",m_configFile}}; }
 QString ExecutionService::nextId(const QString& p){ return p+"-"+QString::number(++m_counter); }
 void ExecutionService::ensureStarted(){
     if(m_process.state()!=QProcess::NotRunning) return;
@@ -25,14 +38,36 @@ void ExecutionService::ensureStarted(){
     QString python=qEnvironmentVariable("ELLA_ENGINE_PYTHON",qEnvironmentVariable("ELLA_FAKE_ENGINE_PYTHON",QDir(root).filePath("engine/.venv/Scripts/python.exe")));
     QStringList arguments={"-I","-m",m_simulationMode ? "localforge.integration.fake_engine" : "localforge.integration.real_engine"};
     if (!m_simulationMode) {
-        const QString stateRoot=qEnvironmentVariable("ELLA_LOCALFORGE_STATE_ROOT"), projectId=qEnvironmentVariable("ELLA_LOCALFORGE_PROJECT_ID");
-        if(stateRoot.isEmpty()||projectId.isEmpty()){m_connection="unavailable";m_status="Real mode requires ELLA_LOCALFORGE_STATE_ROOT and ELLA_LOCALFORGE_PROJECT_ID.";emit connectionStateChanged();emit taskStateChanged();return;}
-        arguments << "--state-root" << stateRoot << "--project-id" << projectId;
+        if(m_stateRoot.isEmpty()||m_projectId.isEmpty()){m_connection="unavailable";m_status="Configure a LocalForge state root and project in Settings.";emit connectionStateChanged();emit taskStateChanged();return;}
+        arguments << "--state-root" << m_stateRoot << "--project-id" << m_projectId;
     }
     m_process.setWorkingDirectory(root); m_process.start(python,arguments);
     if(!m_process.waitForStarted(1500)){m_connection="unavailable"; emit connectionStateChanged(); return;}
     send({{"protocol_version",1},{"request_id",nextId("hello")},{"type","hello"},{"client","ella-desktop"}}); m_timeout.start(TimeoutMs);
 }
+void ExecutionService::restartEndpoint(){if(m_process.state()!=QProcess::NotRunning){m_process.kill();m_process.waitForFinished(500);}m_buffer.clear();m_activeId.clear();m_connection="starting";m_taskState="idle";emit connectionStateChanged();emit taskStateChanged();ensureStarted();}
+bool ExecutionService::configureReal(const QString& stateRootValue,const QString& assetsRootValue,const QString& projectIdValue,const QString& configFileValue){
+    auto local=[](const QString& value){QUrl url(value);return url.isLocalFile()?url.toLocalFile():value;};
+    QFileInfo state(local(stateRootValue)),assets(local(assetsRootValue)),config(local(configFileValue));
+    static const QRegularExpression uuid4("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$");
+    if(!state.isDir()||!state.isAbsolute()){m_status="Choose an existing absolute LocalForge state folder.";emit taskStateChanged();return false;}
+    if(!assets.isDir()||!assets.isAbsolute()){m_status="Choose an existing absolute LocalForge assets folder.";emit taskStateChanged();return false;}
+    if(!uuid4.match(projectIdValue.trimmed()).hasMatch()){m_status="Enter an existing UUIDv4 LocalForge project ID.";emit taskStateChanged();return false;}
+    if(!configFileValue.trimmed().isEmpty()&&(!config.isFile()||!config.isAbsolute()||config.size()>1024*1024)){m_status="The optional LocalForge TOML file must exist and be at most 1 MiB.";emit taskStateChanged();return false;}
+    m_stateRoot=state.absoluteFilePath();m_assetsRoot=assets.absoluteFilePath();m_projectId=projectIdValue.trimmed().toLower();m_configFile=configFileValue.trimmed().isEmpty()?QString():config.absoluteFilePath();m_simulationMode=false;
+    QSettings settings;settings.setValue("execution/mode","real");settings.setValue("execution/stateRoot",m_stateRoot);settings.setValue("execution/assetsRoot",m_assetsRoot);settings.setValue("execution/projectId",m_projectId);settings.setValue("execution/configFile",m_configFile);settings.sync();
+    if(settings.status()!=QSettings::NoError){m_status="Could not save execution configuration.";emit taskStateChanged();return false;}emit configurationChanged();restartEndpoint();return true;
+}
+void ExecutionService::useSimulation(){m_simulationMode=true;QSettings().setValue("execution/mode","simulation");emit configurationChanged();restartEndpoint();}
+void ExecutionService::reconnect(){restartEndpoint();}
+bool ExecutionService::startConductor(){
+    if(m_simulationMode||m_stateRoot.isEmpty()||m_assetsRoot.isEmpty()||m_projectId.isEmpty()||m_conductor.state()!=QProcess::NotRunning){return false;}
+    QString root=QDir(QCoreApplication::applicationDirPath()).absoluteFilePath("..");QString python=qEnvironmentVariable("ELLA_ENGINE_PYTHON",QDir(root).filePath("engine/.venv/Scripts/python.exe"));
+    QStringList arguments={"-I","-m","localforge.conductor.server","--state-root",m_stateRoot,"--assets-root",m_assetsRoot,"--idle-seconds","300"};if(!m_configFile.isEmpty())arguments<<"--config"<<m_configFile;
+    m_conductor.setWorkingDirectory(root);m_conductor.setStandardOutputFile(QProcess::nullDevice());m_conductor.setStandardErrorFile(QProcess::nullDevice());m_conductor.start(python,arguments);
+    if(!m_conductor.waitForStarted(1500)){m_conductorState="failed to start";emit conductorStateChanged();return false;}m_conductorState="starting";emit conductorStateChanged();QTimer::singleShot(750,this,[this]{if(m_conductor.state()!=QProcess::NotRunning)m_conductorState="running";emit conductorStateChanged();restartEndpoint();});return true;
+}
+void ExecutionService::stopOwnedConductor(){if(m_conductor.state()==QProcess::NotRunning)return;m_conductor.terminate();if(!m_conductor.waitForFinished(1500)){m_conductor.kill();m_conductor.waitForFinished(500);}m_conductorState="stopped";emit conductorStateChanged();}
 void ExecutionService::send(const QJsonObject& value){ QByteArray data=QJsonDocument(value).toJson(QJsonDocument::Compact); if(data.size()+1>MaxFrame){failOnce("Request exceeds the protocol limit.");return;} data.append('\n'); m_process.write(data); }
 void ExecutionService::startSimulation(const QString& task,const QString& scenario){
     startTask(task, scenario, true);

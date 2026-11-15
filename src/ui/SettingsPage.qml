@@ -9,6 +9,7 @@ Page {
     property bool reducedMotion: false
     property var storage: ({})
     property var watched: []
+    property var engineConfig: ({})
     signal darkModeRequested(bool value)
     signal reducedMotionRequested(bool value)
     signal addSources()
@@ -20,6 +21,7 @@ Page {
         storage = workspaceService.storageStatus()
         watched = libraryService.watchedFolders()
         componentManager.refresh()
+        engineConfig = executionService.configuration
     }
     function bytes(value) {
         const amount = Number(value || 0)
@@ -38,6 +40,11 @@ Page {
     Connections { target: libraryService; function onChanged() { root.refresh() } }
     Connections { target: componentManager; function onStateChanged() { if (componentManager.lastError) root.notify(componentManager.lastError) } }
     Connections { target: semanticSearchService; function onIndexFinished(ok, message) { root.notify(ok ? message : (message || "Could not build the semantic index.")); root.refresh() } }
+    Connections { target: executionService; function onConfigurationChanged() { root.engineConfig = executionService.configuration } }
+
+    FolderDialog { id: stateRootDialog; title: "Choose existing LocalForge state folder"; onAccepted: stateRootField.text = selectedFolder }
+    FolderDialog { id: assetsRootDialog; title: "Choose LocalForge assets folder"; onAccepted: assetsRootField.text = selectedFolder }
+    FileDialog { id: engineConfigDialog; title: "Choose optional LocalForge TOML configuration"; fileMode: FileDialog.OpenFile; nameFilters: ["TOML configuration (*.toml)"]; onAccepted: engineConfigField.text = selectedFile }
 
     FileDialog {
         id: backupDialog
@@ -178,6 +185,32 @@ Page {
                 Label { text: "ELLA " + String(fileListModel.releaseMetadata().version || "1.0") + " · " + String(fileListModel.releaseMetadata().channel || "preview"); color: theme.textPrimary }
                 Label { text: "Open source under Apache-2.0. Update checks are manual and open the verified GitHub Releases page."; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.textSecondary }
                 EllaButton { tokens: theme; text: "Check releases…"; onClicked: workspaceService.openReleasePage() }
+            }
+            SettingsCard {
+                title: "Local execution engine"
+                Label { text: "Simulation remains the default. Real mode connects only to one existing LocalForge project through its current-user authenticated pipe."; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.textSecondary }
+                Label { text: "Mode: " + (executionService.simulationMode ? "simulation" : "real") + " · Endpoint: " + executionService.connectionState + " · Conductor: " + executionService.conductorState; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.textPrimary }
+                RowLayout { Layout.fillWidth: true
+                    EllaTextField { id: stateRootField; tokens: theme; Layout.fillWidth: true; text: String(root.engineConfig.stateRoot || ""); placeholderText: "Existing state root" }
+                    EllaButton { tokens: theme; text: "Choose…"; onClicked: stateRootDialog.open() }
+                }
+                RowLayout { Layout.fillWidth: true
+                    EllaTextField { id: assetsRootField; tokens: theme; Layout.fillWidth: true; text: String(root.engineConfig.assetsRoot || ""); placeholderText: "Existing assets root" }
+                    EllaButton { tokens: theme; text: "Choose…"; onClicked: assetsRootDialog.open() }
+                }
+                EllaTextField { id: projectIdField; tokens: theme; Layout.fillWidth: true; text: String(root.engineConfig.projectId || ""); placeholderText: "Existing UUIDv4 project ID" }
+                RowLayout { Layout.fillWidth: true
+                    EllaTextField { id: engineConfigField; tokens: theme; Layout.fillWidth: true; text: String(root.engineConfig.configFile || ""); placeholderText: "Optional LocalForge TOML file" }
+                    EllaButton { tokens: theme; text: "Choose…"; onClicked: engineConfigDialog.open() }
+                }
+                Flow { Layout.fillWidth: true; spacing: 8
+                    EllaButton { tokens: theme; text: "Save and connect"; tone: "primary"; onClicked: root.notify(executionService.configureReal(stateRootField.text, assetsRootField.text, projectIdField.text, engineConfigField.text) ? "LocalForge configuration saved." : executionService.statusMessage) }
+                    EllaButton { tokens: theme; text: "Start configured conductor"; enabled: !executionService.simulationMode && executionService.conductorState !== "starting"; onClicked: root.notify(executionService.startConductor() ? "Starting the configured conductor." : "The conductor could not be started.") }
+                    EllaButton { tokens: theme; text: "Stop ELLA-owned conductor"; visible: executionService.conductorOwned; onClicked: executionService.stopOwnedConductor() }
+                    EllaButton { tokens: theme; text: "Reconnect"; enabled: !executionService.simulationMode; onClicked: executionService.reconnect() }
+                    EllaButton { tokens: theme; text: "Use simulation"; onClicked: { executionService.useSimulation(); root.notify("Simulation mode enabled.") } }
+                }
+                Label { text: "ELLA launches only the fixed LocalForge conductor module with these validated paths. It never accepts a shell command, creates a project, or changes a plan from this screen."; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.textMuted; font.pixelSize: 11 }
             }
             Item { Layout.preferredHeight: 20 }
         }

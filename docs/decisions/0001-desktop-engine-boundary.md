@@ -19,6 +19,7 @@ The production adapter implements the same contract in `localforge.integration.r
 - `cancel` is idempotent and returns `cancel_ack`. A cancellation race may finish first; clients accept only the first terminal transition.
 - Timeout, malformed data, unexpected correlation, EOF, or process failure ends the active task once with a safe failure. The fake exposes timeout, malformed, and disconnect scenarios.
 - ELLA owns the child. Shutdown sends `shutdown`, closes stdin, waits briefly, then terminates and finally kills only that child.
+- Engine configuration accepts only existing absolute state/assets folders, a UUIDv4 project ID, and an optional existing TOML file bounded to 1 MiB. Conductor launch uses a fixed module/argument vector. ELLA records and may stop only the exact conductor child it starts.
 
 ## Security and logging
 

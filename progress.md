@@ -29,7 +29,7 @@ No inference, paid call, VM operation, generated-code execution, benchmark contr
 
 ## Next step
 
-Add a validated in-product configuration flow that selects an existing LocalForge state root/project and can start the pinned conductor with explicit assets/configuration. Keep project initialization and plan creation outside the narrow execution protocol.
+Add a narrow conductor query that lists safe summaries for projects in the configured state root so the desktop can replace manual UUID entry without opening SQLite itself.
 
 ## Real adapter — 2026-11-15
 
@@ -42,3 +42,13 @@ Add a validated in-product configuration flow that selects an existing LocalForg
 - Integration plus existing IPC/MCP regression (`engine/tests/integration`, `engine/tests/m10/test_ipc.py`, `engine/tests/m11/test_mcp.py`): 128 passed in 0.94 seconds.
 
 No inference, paid call, VM operation, generated-code execution, benchmark controller, or real project mutation was performed. M11/release acceptance remains open.
+
+## In-product engine configuration — 2026-11-15
+
+- Settings now validates and persists existing absolute state/assets folders, a UUIDv4 project ID, and an optional existing TOML file bounded to 1 MiB.
+- Conductor lifecycle uses a fixed `python -I -m localforge.conductor.server` argument vector. ELLA can stop only the `QProcess` instance it owns and never enumerates or terminates external conductors.
+- Simulation remains the default; missing/invalid configuration fails closed. Project initialization, planning, repository selection, and arbitrary commands remain unavailable.
+- The desktop lifecycle suite starts and stops an idle conductor in temporary roots without submitting a project operation, model request, VM operation, or generated code.
+- Focused execution-service suite: passed in 5.39 seconds after configuration and owned-process coverage was added.
+- Final `./scripts/check.ps1 -Component Ella`: exit 0; build succeeded and 3/3 Qt tests passed in 8.51 seconds.
+- `engine/.venv/Scripts/python.exe -m pytest -q engine/tests/integration`: exit 0; 12 passed in 0.24 seconds.

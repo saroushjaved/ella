@@ -2,6 +2,7 @@
 #include <QObject>
 #include <QProcess>
 #include <QTimer>
+#include <QVariantMap>
 
 class ExecutionService final : public QObject {
     Q_OBJECT
@@ -12,8 +13,11 @@ class ExecutionService final : public QObject {
     Q_PROPERTY(int progress READ progress NOTIFY progressChanged)
     Q_PROPERTY(bool available READ available NOTIFY connectionStateChanged)
     Q_PROPERTY(bool active READ active NOTIFY taskStateChanged)
-    Q_PROPERTY(bool simulationMode READ simulationMode CONSTANT)
-    Q_PROPERTY(QString backendLabel READ backendLabel CONSTANT)
+    Q_PROPERTY(bool simulationMode READ simulationMode NOTIFY configurationChanged)
+    Q_PROPERTY(QString backendLabel READ backendLabel NOTIFY configurationChanged)
+    Q_PROPERTY(QVariantMap configuration READ configuration NOTIFY configurationChanged)
+    Q_PROPERTY(QString conductorState READ conductorState NOTIFY conductorStateChanged)
+    Q_PROPERTY(bool conductorOwned READ conductorOwned NOTIFY conductorStateChanged)
 public:
     explicit ExecutionService(QObject* parent=nullptr);
     ~ExecutionService() override;
@@ -26,17 +30,28 @@ public:
     bool active() const { return m_taskState == "running" || m_taskState == "cancelling"; }
     bool simulationMode() const { return m_simulationMode; }
     QString backendLabel() const { return m_simulationMode ? "Deterministic simulation" : "LocalForge project"; }
+    QVariantMap configuration() const;
+    QString conductorState() const { return m_conductorState; }
+    bool conductorOwned() const { return m_conductor.state()!=QProcess::NotRunning; }
     Q_INVOKABLE void startSimulation(const QString& task, const QString& scenario);
     Q_INVOKABLE void startTask(const QString& task, const QString& scenario, bool confirmed);
     Q_INVOKABLE void cancel();
+    Q_INVOKABLE bool configureReal(const QString& stateRoot, const QString& assetsRoot, const QString& projectId, const QString& configFile);
+    Q_INVOKABLE void useSimulation();
+    Q_INVOKABLE bool startConductor();
+    Q_INVOKABLE void stopOwnedConductor();
+    Q_INVOKABLE void reconnect();
 signals:
     void connectionStateChanged(); void taskStateChanged(); void progressChanged();
+    void configurationChanged(); void conductorStateChanged();
 private slots:
     void readOutput(); void processFinished(int, QProcess::ExitStatus); void timedOut();
 private:
-    void ensureStarted(); void send(const QJsonObject&); void handle(const QJsonObject&); void failOnce(const QString&);
+    void ensureStarted(); void restartEndpoint(); void send(const QJsonObject&); void handle(const QJsonObject&); void failOnce(const QString&);
     QString nextId(const QString& prefix); void setTaskState(const QString&, const QString& = {});
     QProcess m_process; QTimer m_timeout; QByteArray m_buffer; QString m_connection="starting";
     QString m_taskState="idle", m_status="Start a deterministic simulation.", m_result, m_activeId; int m_progress=0, m_lastSequence=0; quint64 m_counter=0;
     bool m_simulationMode=true;
+    QString m_stateRoot, m_assetsRoot, m_projectId, m_configFile, m_conductorState="not started";
+    QProcess m_conductor;
 };
