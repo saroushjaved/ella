@@ -115,6 +115,29 @@ def test_init_admits_clean_repository_and_persists_same_operation_once(control):
     asyncio.run(scenario())
 
 
+def test_project_catalog_is_bounded_and_exposes_only_safe_summary(control):
+    service, _, _, _ = control
+
+    async def scenario():
+        _, initialized = await _initialize(control)
+        response = await service.handle(_request("projects"))
+        assert response.status == "completed"
+        assert response.project_id is None
+        assert response.result["has_more"] is False
+        assert response.result["projects"] == [{
+            "id": str(initialized.project_id),
+            "status": "draft",
+            "version": 0,
+            "profile": "python_cli",
+            "updated_at": response.result["projects"][0]["updated_at"],
+        }]
+        assert set(response.result["projects"][0]) == {"id", "status", "version", "profile", "updated_at"}
+        denied = await service.handle(_request("projects", project=initialized.project_id))
+        assert denied.status == "failed" and denied.error_type == "invalid_arguments"
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize("reverse", [False, True], ids=["ordered_dag", "reversed_dag"])
 def test_plan_freezes_full_dag_and_canonical_ids_atomically(control, reverse):
     service, store, _, _ = control

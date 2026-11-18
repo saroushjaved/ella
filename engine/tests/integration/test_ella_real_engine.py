@@ -14,6 +14,8 @@ class Control:
     def __init__(self, states): self.states=list(states); self.commands=[]; self.project=uuid4(); self.version=1
     def __call__(self, request):
         self.commands.append(request.command)
+        if request.command == "projects":
+            return ControlResponse(operation_id=request.operation_id,status="completed",result={"projects":[{"id":str(self.project),"status":"ready","version":self.version,"profile":"python_cli","updated_at":"2026-11-19T00:00:00+00:00"}],"has_more":False})
         if request.command == "status":
             state=self.states.pop(0) if len(self.states)>1 else self.states[0]
             return ControlResponse(operation_id=request.operation_id,project_id=self.project,project_version=self.version,status="completed",result={"report":{"project_status":state,"tasks":{"total":2,"by_state":{"integrated":1 if state=="running" else 2}}}})
@@ -25,6 +27,13 @@ def test_health_uses_existing_authenticated_control_boundary():
     engine.handle(message("hello")); result=events(output)[0]
     assert result["engine_available"] is True and result["simulation"] is False
     assert control.commands == ["status"]
+
+def test_catalog_mode_discovers_safe_project_summaries_without_project_id():
+    control=Control(["ready"]); output=io.BytesIO(); engine=RealEngine(None,control,output,0.001)
+    engine.handle(message("hello")); engine.handle(message("projects",rid="catalog-1"))
+    result=events(output); assert result[0]["engine_available"] is True
+    assert result[1]["type"] == "projects" and result[1]["projects"][0]["id"] == str(control.project)
+    assert control.commands == ["projects","projects"]
 
 def test_real_start_requires_explicit_confirmation():
     control=Control(["ready"]); output=io.BytesIO(); engine=RealEngine(control.project,control,output,0.001)

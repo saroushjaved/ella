@@ -198,13 +198,18 @@ Page {
                     EllaTextField { id: assetsRootField; tokens: theme; Layout.fillWidth: true; text: String(root.engineConfig.assetsRoot || ""); placeholderText: "Existing assets root" }
                     EllaButton { tokens: theme; text: "Choose…"; onClicked: assetsRootDialog.open() }
                 }
-                EllaTextField { id: projectIdField; tokens: theme; Layout.fillWidth: true; text: String(root.engineConfig.projectId || ""); placeholderText: "Existing UUIDv4 project ID" }
+                Label { text: "Selected project: " + (root.engineConfig.projectId || "none"); Layout.fillWidth: true; elide: Text.ElideMiddle; color: theme.textSecondary }
+                RowLayout { Layout.fillWidth: true
+                    ComboBox { id: projectPicker; Layout.fillWidth: true; model: executionService.projects; textRole: "label"; valueRole: "id"; enabled: count > 0 }
+                    EllaButton { tokens: theme; text: "Discover"; enabled: !executionService.simulationMode && executionService.available; onClicked: executionService.discoverProjects() }
+                    EllaButton { tokens: theme; text: "Select"; enabled: projectPicker.count > 0; onClicked: root.notify(executionService.selectProject(String(projectPicker.currentValue)) ? "LocalForge project selected." : executionService.statusMessage) }
+                }
                 RowLayout { Layout.fillWidth: true
                     EllaTextField { id: engineConfigField; tokens: theme; Layout.fillWidth: true; text: String(root.engineConfig.configFile || ""); placeholderText: "Optional LocalForge TOML file" }
                     EllaButton { tokens: theme; text: "Choose…"; onClicked: engineConfigDialog.open() }
                 }
                 Flow { Layout.fillWidth: true; spacing: 8
-                    EllaButton { tokens: theme; text: "Save and connect"; tone: "primary"; onClicked: root.notify(executionService.configureReal(stateRootField.text, assetsRootField.text, projectIdField.text, engineConfigField.text) ? "LocalForge configuration saved." : executionService.statusMessage) }
+                    EllaButton { tokens: theme; text: "Save and connect"; tone: "primary"; onClicked: root.notify(executionService.configureReal(stateRootField.text, assetsRootField.text, "", engineConfigField.text) ? "LocalForge configuration saved. Start or connect to the conductor, then discover projects." : executionService.statusMessage) }
                     EllaButton { tokens: theme; text: "Start configured conductor"; enabled: !executionService.simulationMode && executionService.conductorState !== "starting"; onClicked: root.notify(executionService.startConductor() ? "Starting the configured conductor." : "The conductor could not be started.") }
                     EllaButton { tokens: theme; text: "Stop ELLA-owned conductor"; visible: executionService.conductorOwned; onClicked: executionService.stopOwnedConductor() }
                     EllaButton { tokens: theme; text: "Reconnect"; enabled: !executionService.simulationMode; onClicked: executionService.reconnect() }

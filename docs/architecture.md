@@ -18,4 +18,6 @@ The production adapter preserves the UI-facing contract and bridges it to LocalF
 
 ELLA settings may persist validated state/assets/config paths and the project UUID. The lifecycle action launches a fixed Python module with an argument vector—never a shell string—and does not create a state root, project, or plan. ELLA tracks the exact `QProcess` it starts and may stop only that owned child; an already-running external conductor remains outside desktop process ownership. Shutdown drains the bridge and terminates any ELLA-owned conductor without enumerating unrelated processes.
 
+Project discovery is a read-only conductor operation over the same authenticated pipe. It returns at most 100 records containing only project ID, lifecycle status, version, profile, and update time. Objectives, repository paths, plans, events, attempts, model content, and operational artifacts are excluded. The desktop accepts an interactive project selection only if its UUID appeared in the latest authenticated result set; it never opens LocalForge SQLite directly.
+
 Large or machine-specific assets—VM disks, model weights, live databases, qualification trees, and operational logs—remain external and must be supplied through explicit configuration rather than committed paths.

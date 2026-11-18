@@ -21,7 +21,7 @@ from localforge.integration.protocol import PROTOCOL_VERSION, ProtocolError, dec
 TERMINAL = {"succeeded": "success", "failed": "failure", "cancelled": "cancelled"}
 
 class RealEngine:
-    def __init__(self, project_id: UUID, control: Callable[[ControlRequest], ControlResponse], out=None, poll_seconds: float = 0.5):
+    def __init__(self, project_id: UUID | None, control: Callable[[ControlRequest], ControlResponse], out=None, poll_seconds: float = 0.5):
         self.project_id, self.control = project_id, control
         self.out, self.poll_seconds = out or sys.stdout.buffer, poll_seconds
         self.lock, self.stop = threading.Lock(), threading.Event()
@@ -33,19 +33,36 @@ class RealEngine:
             self.out.write(encode({"protocol_version": PROTOCOL_VERSION, "request_id": rid, "type": kind, **fields})); self.out.flush()
 
     def status(self) -> ControlResponse:
+        if self.project_id is None:
+            raise ValueError("project_not_selected")
         return self.control(ControlRequest(operation_id=uuid4(), command="status", project_id=self.project_id))
+
+    def projects(self) -> ControlResponse:
+        return self.control(ControlRequest(operation_id=uuid4(), command="projects"))
 
     def handle(self, message: dict[str, Any]) -> None:
         validate_request(message); rid, kind = message["request_id"], message["type"]
         if kind == "hello":
             try:
-                response = self.status(); available = response.status != "failed"
+                response = self.status() if self.project_id else self.projects(); available = response.status != "failed"
                 code = response.error_type if not available else None
             except IPCError:
                 available, code = False, "conductor_unavailable"
             self.send(rid, "hello", capabilities=["progress", "cancellation", "durable_status"], scenarios=[], simulation=False, engine_available=available, error_code=code)
             return
+        if kind == "projects":
+            try:
+                response = self.projects()
+                if response.status == "failed":
+                    self.send(rid, "failure", code=response.error_type or "catalog_failed", message="LocalForge project discovery failed.")
+                else:
+                    self.send(rid, "projects", projects=response.result.get("projects", []), has_more=response.result.get("has_more", False))
+            except IPCError:
+                self.send(rid, "failure", code="conductor_unavailable", message="LocalForge conductor is unavailable.")
+            return
         if kind == "start":
+            if self.project_id is None:
+                self.send(rid, "failure", code="project_required", message="Select a LocalForge project first."); return
             if message.get("confirmed") is not True:
                 self.send(rid, "failure", code="confirmation_required", message="Real execution requires explicit confirmation."); return
             if self.active_request:
@@ -108,10 +125,10 @@ class RealEngine:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="ELLA bridge to an existing LocalForge project")
     parser.add_argument("--state-root", required=True)
-    parser.add_argument("--project-id", type=UUID, required=True)
+    parser.add_argument("--project-id", type=UUID)
     parser.add_argument("--poll-ms", type=int, default=500)
     args = parser.parse_args(argv)
-    if args.project_id.version != 4: parser.error("project-id must be UUID4")
+    if args.project_id is not None and args.project_id.version != 4: parser.error("project-id must be UUID4")
     endpoint = StateRootOwner(__import__("pathlib").Path(args.state_root).resolve()).pipe_endpoint
     engine = RealEngine(args.project_id, lambda value: request(endpoint, value), poll_seconds=max(50, args.poll_ms) / 1000)
     for frame in sys.stdin.buffer:

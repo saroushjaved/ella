@@ -101,7 +101,7 @@ class ControlRequest(_ControlModel):
     operation_id: UUID4
     command: Literal[
         "init", "plan", "run", "build", "status", "inspect", "failures",
-        "pause", "resume", "cancel", "report",
+        "pause", "resume", "cancel", "report", "projects",
     ]
     project_id: UUID4 | None = None
     expected_version: int | None = Field(default=None, ge=0, le=_MAX_VERSION)

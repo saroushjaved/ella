@@ -46,6 +46,7 @@ def validate_request(message: dict[str, Any]) -> None:
     allowed = {"hello": {"type", "protocol_version", "request_id", "client"},
                "start": {"type", "protocol_version", "request_id", "task", "scenario", "confirmed"},
                "cancel": {"type", "protocol_version", "request_id", "target_request_id"},
+               "projects": {"type", "protocol_version", "request_id"},
                "shutdown": {"type", "protocol_version", "request_id"}}
     if kind not in allowed or set(message) - allowed[kind]:
         raise ProtocolError("invalid_request")

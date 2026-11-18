@@ -29,7 +29,7 @@ No inference, paid call, VM operation, generated-code execution, benchmark contr
 
 ## Next step
 
-Add a narrow conductor query that lists safe summaries for projects in the configured state root so the desktop can replace manual UUID entry without opening SQLite itself.
+Bind the real-run confirmation to a fresh selected-project status/version snapshot, show that identity in the execution panel, and invalidate confirmation when the durable version changes.
 
 ## Real adapter — 2026-11-15
 
@@ -52,3 +52,15 @@ No inference, paid call, VM operation, generated-code execution, benchmark contr
 - Focused execution-service suite: passed in 5.39 seconds after configuration and owned-process coverage was added.
 - Final `./scripts/check.ps1 -Component Ella`: exit 0; build succeeded and 3/3 Qt tests passed in 8.51 seconds.
 - `engine/.venv/Scripts/python.exe -m pytest -q engine/tests/integration`: exit 0; 12 passed in 0.24 seconds.
+
+## Authenticated project discovery — 2026-11-19
+
+- Added read-only conductor command `projects`. It accepts no project ID, version, or arguments and returns at most 100 summaries containing only ID, status, version, profile, and update time plus a bounded `has_more` flag.
+- The real bridge supports catalog mode without a selected project. ELLA can configure/start a conductor, discover projects, and persist only a UUID returned by the latest authenticated catalog response.
+- The desktop never opens the engine SQLite database. Objectives, repository paths, plans, events, attempts, model content, and artifacts are excluded from discovery.
+- `engine/.venv/Scripts/python.exe -m pytest -q engine/tests/m10/test_control.py engine/tests/integration`: exit 0; 46 passed in 31.70 seconds.
+- Broader integration/control/IPC/MCP regression: 162 passed in 31.15 seconds.
+- `./scripts/check.ps1 -Component Ella`: exit 0; build succeeded and 3/3 Qt tests passed in 9.36 seconds. The lifecycle test covered an empty authenticated catalog through an idle owned conductor and rejected selection of an undiscovered UUID.
+- Post-review catalog correlation/timeout hardening: focused desktop lifecycle test passed in 5.76 seconds.
+
+No inference, paid call, VM operation, generated-code execution, benchmark controller, or real project mutation was performed. M11/release acceptance remains open.

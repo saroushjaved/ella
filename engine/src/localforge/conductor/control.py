@@ -33,7 +33,7 @@ from localforge.repository.manager import RepositoryManager
 from localforge.scheduler import derive_ready
 from localforge.serialization import canonical_json_bytes
 
-READ_COMMANDS = frozenset({'status', 'inspect', 'failures', 'report'})
+READ_COMMANDS = frozenset({'status', 'inspect', 'failures', 'report', 'projects'})
 
 
 def _error_code(exc: Exception, fallback: str) -> str:
@@ -157,6 +157,14 @@ class ControlService:
             project_version=project.version, status=status, result=result or {})
 
     def _read(self, request: ControlRequest) -> ControlResponse:
+        if request.command == 'projects':
+            if request.project_id is not None or request.expected_version is not None or request.arguments:
+                raise ControlError('invalid_arguments')
+            rows = self.store.database.fetch_all('''SELECT id,status,version,profile,updated_at
+                FROM projects ORDER BY updated_at DESC,id LIMIT 101''')
+            projects = [dict(row) for row in rows[:100]]
+            return ControlResponse(operation_id=request.operation_id, status='completed',
+                result={'projects': projects, 'has_more': len(rows) > 100})
         project = self._project(request)
         allowed = ({'operation_id', 'task_id'} if request.command == 'inspect'
                    else {'limit'} if request.command == 'failures' else set())
