@@ -21,6 +21,7 @@ The production adapter implements the same contract in `localforge.integration.r
 - ELLA owns the child. Shutdown sends `shutdown`, closes stdin, waits briefly, then terminates and finally kills only that child.
 - Engine configuration accepts only existing absolute state/assets folders, a UUIDv4 project ID, and an optional existing TOML file bounded to 1 MiB. Conductor launch uses a fixed module/argument vector. ELLA records and may stop only the exact conductor child it starts.
 - Read-only project discovery is bounded to 100 safe summaries (ID, status, version, profile, update time). No objective, repository path, plan, event, model content, or artifact crosses this catalog boundary, and interactive selection must match the latest authenticated result.
+- Real execution requires a correlated fresh status snapshot and explicit confirmation bound to its project UUID and durable version. The adapter rechecks status immediately before `run`/`resume`; a version mismatch fails closed as `stale_confirmation` without submitting work.
 
 ## Security and logging
 

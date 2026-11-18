@@ -16,7 +16,8 @@
 - [x] Add a real adapter that maps the same interface to authenticated LocalForge conductor status, run/resume, cancellation, and durable progress for one preconfigured project.
 - [x] Add in-product, validated existing-project configuration and owned conductor lifecycle setup without expanding the protocol to arbitrary paths or commands.
 - [x] Add safe authenticated discovery of projects already present in a selected state root, avoiding manual UUID entry and without reading SQLite from the desktop process.
-- [ ] Bind the run confirmation screen to a fresh project status/version snapshot and invalidate confirmation when that durable version changes.
+- [x] Bind the run confirmation screen to a fresh project status/version snapshot and reject authorization when that durable version changes.
+- [ ] Add a model-free desktop-to-real-conductor fixture with a seeded runnable project to exercise snapshot refresh and stale-version rejection across the actual Qt/Python process boundary.
 
 ## 3. General assistant coordination and memory
 

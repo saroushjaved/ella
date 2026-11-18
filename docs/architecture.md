@@ -20,4 +20,6 @@ ELLA settings may persist validated state/assets/config paths and the project UU
 
 Project discovery is a read-only conductor operation over the same authenticated pipe. It returns at most 100 records containing only project ID, lifecycle status, version, profile, and update time. Objectives, repository paths, plans, events, attempts, model content, and operational artifacts are excluded. The desktop accepts an interactive project selection only if its UUID appeared in the latest authenticated result set; it never opens LocalForge SQLite directly.
 
+Real-run authorization is version-bound. The bridge returns a correlated snapshot containing the selected project ID, status, durable version, and bounded task counts. ELLA enables confirmation only for runnable `ready` or `paused` snapshots and sends the captured version with `start`. The bridge reads status again immediately before mutation and rejects `stale_confirmation` if the durable version differs. Refresh, reconnect, project selection, timeout, failure, and run submission clear the prior snapshot and confirmation.
+
 Large or machine-specific assets—VM disks, model weights, live databases, qualification trees, and operational logs—remain external and must be supplied through explicit configuration rather than committed paths.

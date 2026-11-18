@@ -60,11 +60,28 @@ class RealEngine:
             except IPCError:
                 self.send(rid, "failure", code="conductor_unavailable", message="LocalForge conductor is unavailable.")
             return
+        if kind == "prepare":
+            if self.project_id is None:
+                self.send(rid, "failure", code="project_required", message="Select a LocalForge project first."); return
+            try:
+                response = self.status()
+                if response.status == "failed":
+                    self.send(rid, "failure", code=response.error_type or "status_failed", message="LocalForge status is unavailable."); return
+                report = response.result["report"]; state = report["project_status"]
+                tasks = report.get("tasks", {"total": 0, "by_state": {}})
+                self.send(rid, "project_snapshot", project_id=str(self.project_id), project_status=state,
+                          project_version=response.project_version, run_allowed=state in {"ready", "paused"}, tasks=tasks)
+            except (IPCError, KeyError, TypeError, ValueError):
+                self.send(rid, "failure", code="conductor_unavailable", message="LocalForge status could not be refreshed.")
+            return
         if kind == "start":
             if self.project_id is None:
                 self.send(rid, "failure", code="project_required", message="Select a LocalForge project first."); return
             if message.get("confirmed") is not True:
                 self.send(rid, "failure", code="confirmation_required", message="Real execution requires explicit confirmation."); return
+            expected_version = message.get("expected_project_version")
+            if type(expected_version) is not int:
+                self.send(rid, "failure", code="snapshot_required", message="Refresh project status before confirming execution."); return
             if self.active_request:
                 self.send(rid, "failure", code="busy", message="A LocalForge project is already being observed."); return
             try:
@@ -72,13 +89,15 @@ class RealEngine:
                 if status.status == "failed":
                     self.send(rid, "failure", code=status.error_type or "status_failed", message="LocalForge status is unavailable."); return
                 report = status.result["report"]; state = report["project_status"]
+                if status.project_version != expected_version:
+                    self.send(rid, "failure", code="stale_confirmation", message="Project state changed. Refresh status and confirm again."); return
                 if state in TERMINAL:
                     self.finish(rid, state, report); return
                 if state not in {"ready", "paused", "running", "verifying", "pausing"}:
                     self.send(rid, "failure", code="project_not_runnable", message="The configured project is not runnable."); return
                 if state in {"ready", "paused"}:
                     command = "resume" if state == "paused" else "run"
-                    response = self.control(ControlRequest(operation_id=uuid4(), command=command, project_id=self.project_id, expected_version=status.project_version))
+                    response = self.control(ControlRequest(operation_id=uuid4(), command=command, project_id=self.project_id, expected_version=expected_version))
                     if response.status == "failed":
                         self.send(rid, "failure", code=response.error_type or "run_failed", message="LocalForge rejected the run request."); return
                 self.active_request = rid; self.send(rid, "accepted", sequence=0)
@@ -111,7 +130,7 @@ class RealEngine:
                 percent = min(99, (integrated * 100 // total) if total else 0)
                 if percent != prior:
                     sequence += 1; prior = percent
-                    self.send(rid, "progress", sequence=sequence, percent=percent, message=f"LocalForge project is {state}.")
+                    self.send(rid, "progress", sequence=sequence, percent=percent, project_version=response.project_version, message=f"LocalForge project is {state}.")
             except (IPCError, KeyError, TypeError, ValueError):
                 self.send(rid, "failure", code="conductor_disconnected", message="LocalForge disconnected before completion."); self.active_request = None; return
 

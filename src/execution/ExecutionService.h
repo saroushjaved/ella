@@ -19,6 +19,7 @@ class ExecutionService final : public QObject {
     Q_PROPERTY(QString conductorState READ conductorState NOTIFY conductorStateChanged)
     Q_PROPERTY(bool conductorOwned READ conductorOwned NOTIFY conductorStateChanged)
     Q_PROPERTY(QVariantList projects READ projects NOTIFY projectsChanged)
+    Q_PROPERTY(QVariantMap projectSnapshot READ projectSnapshot NOTIFY projectSnapshotChanged)
 public:
     explicit ExecutionService(QObject* parent=nullptr);
     ~ExecutionService() override;
@@ -35,6 +36,7 @@ public:
     QString conductorState() const { return m_conductorState; }
     bool conductorOwned() const { return m_conductor.state()!=QProcess::NotRunning; }
     QVariantList projects() const { return m_projects; }
+    QVariantMap projectSnapshot() const { return m_projectSnapshot; }
     Q_INVOKABLE void startSimulation(const QString& task, const QString& scenario);
     Q_INVOKABLE void startTask(const QString& task, const QString& scenario, bool confirmed);
     Q_INVOKABLE void cancel();
@@ -45,10 +47,12 @@ public:
     Q_INVOKABLE void reconnect();
     Q_INVOKABLE void discoverProjects();
     Q_INVOKABLE bool selectProject(const QString& projectId);
+    Q_INVOKABLE void prepareRealRun();
 signals:
     void connectionStateChanged(); void taskStateChanged(); void progressChanged();
     void configurationChanged(); void conductorStateChanged();
     void projectsChanged();
+    void projectSnapshotChanged();
 private slots:
     void readOutput(); void processFinished(int, QProcess::ExitStatus); void timedOut();
 private:
@@ -57,7 +61,8 @@ private:
     QProcess m_process; QTimer m_timeout; QByteArray m_buffer; QString m_connection="starting";
     QString m_taskState="idle", m_status="Start a deterministic simulation.", m_result, m_activeId; int m_progress=0, m_lastSequence=0; quint64 m_counter=0;
     bool m_simulationMode=true;
-    QString m_stateRoot, m_assetsRoot, m_projectId, m_configFile, m_conductorState="not started", m_catalogRequestId;
+    QString m_stateRoot, m_assetsRoot, m_projectId, m_configFile, m_conductorState="not started", m_catalogRequestId, m_snapshotRequestId;
     QProcess m_conductor;
     QVariantList m_projects;
+    QVariantMap m_projectSnapshot;
 };

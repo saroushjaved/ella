@@ -53,6 +53,8 @@ $env:ELLA_LOCALFORGE_PROJECT_ID = '00000000-0000-4000-8000-000000000000'
 
 Real mode performs a read-only health/status request at connection. It never initializes a project and does not automatically start a conductor. Run/resume remains disabled until the user explicitly confirms the configured project in the panel. The task text is a local user-facing description; project authority remains the preconfigured UUID and LocalForge's durable state.
 
+Before a real run, the Execution lab refreshes an authenticated project snapshot and displays its UUID, lifecycle state, and durable version. Authorization is bound to that exact version. If LocalForge changes before submission, the bridge rejects the request and requires another refresh and confirmation.
+
 The same values can now be configured under **Settings → Local execution engine**. ELLA validates existing absolute state/assets folders and an optional existing TOML file of at most 1 MiB before saving them locally. Start or connect to the conductor, choose **Discover**, and select one of the bounded safe project summaries returned through the authenticated pipe. **Start configured conductor** launches only the fixed `localforge.conductor.server` module. **Stop ELLA-owned conductor** never targets an externally started process. Environment-variable launch may still pin a UUIDv4 project directly for automation.
 
 See [architecture](docs/architecture.md), [roadmap](docs/roadmap.md), [Windows developer setup](docs/developer-setup-windows.md), and the [migration report](docs/migration/consolidation-2026-11-15.md).

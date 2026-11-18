@@ -29,7 +29,7 @@ No inference, paid call, VM operation, generated-code execution, benchmark contr
 
 ## Next step
 
-Bind the real-run confirmation to a fresh selected-project status/version snapshot, show that identity in the execution panel, and invalidate confirmation when the durable version changes.
+Add a model-free desktop-to-real-conductor fixture with a seeded runnable project, then exercise status snapshot refresh and stale-version rejection across the actual Qt/Python subprocess and named-pipe boundary without launching work.
 
 ## Real adapter — 2026-11-15
 
@@ -42,6 +42,19 @@ Bind the real-run confirmation to a fresh selected-project status/version snapsh
 - Integration plus existing IPC/MCP regression (`engine/tests/integration`, `engine/tests/m10/test_ipc.py`, `engine/tests/m11/test_mcp.py`): 128 passed in 0.94 seconds.
 
 No inference, paid call, VM operation, generated-code execution, benchmark controller, or real project mutation was performed. M11/release acceptance remains open.
+
+## Version-bound run confirmation — 2026-11-19
+
+- Added correlated `prepare`/`project_snapshot` messages carrying the selected project UUID, runnable state, durable version, and bounded task counts.
+- The Execution lab displays the authenticated identity/version and enables its explicit authorization checkbox only for `ready` or `paused` snapshots.
+- `start` now carries `expected_project_version`. The bridge re-reads durable status before mutation and returns `stale_confirmation` without submitting `run`/`resume` if the version changed.
+- Snapshot state is cleared on refresh replacement, reconnect, project selection, timeout, failure, and run submission, which also unchecks the QML confirmation.
+- `engine/.venv/Scripts/python.exe -m pytest -q engine/tests/integration`: exit 0; 15 passed in 0.29 seconds.
+- `./scripts/check.ps1 -Component Ella`: exit 0; build succeeded and 3/3 Qt tests passed in 9.04 seconds.
+- Broader integration/control/IPC/MCP regression: 164 passed in 30.61 seconds.
+- Final focused desktop execution-service test after real-mode wording review: passed in 5.91 seconds.
+
+No real run/resume request, inference, paid call, VM operation, generated-code execution, benchmark controller, or project mutation was performed. M11/release acceptance remains open.
 
 ## In-product engine configuration — 2026-11-15
 

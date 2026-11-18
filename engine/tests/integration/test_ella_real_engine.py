@@ -37,19 +37,19 @@ def test_catalog_mode_discovers_safe_project_summaries_without_project_id():
 
 def test_real_start_requires_explicit_confirmation():
     control=Control(["ready"]); output=io.BytesIO(); engine=RealEngine(control.project,control,output,0.001)
-    engine.handle(message("start",task="do work",scenario="success",confirmed=False))
+    engine.handle(message("start",task="do work",scenario="success",confirmed=False,expected_project_version=1))
     assert events(output)[0]["code"] == "confirmation_required" and control.commands == []
 
 def test_ready_project_runs_and_streams_durable_terminal_status():
     control=Control(["ready","running","succeeded"]); output=io.BytesIO(); engine=RealEngine(control.project,control,output,0.001)
-    engine.handle(message("start",task="approved work",scenario="success",confirmed=True)); time.sleep(0.03)
+    engine.handle(message("start",task="approved work",scenario="success",confirmed=True,expected_project_version=1)); time.sleep(0.03)
     result=events(output); assert control.commands[:2] == ["status","run"]
     assert result[0]["type"] == "accepted" and result[-1]["type"] == "success"
     assert any(item["type"] == "progress" for item in result)
 
 def test_paused_project_resumes_and_repeated_cancel_is_safe():
     control=Control(["paused","running","cancelled"]); output=io.BytesIO(); engine=RealEngine(control.project,control,output,0.01)
-    engine.handle(message("start",rid="task-1",task="approved work",scenario="success",confirmed=True))
+    engine.handle(message("start",rid="task-1",task="approved work",scenario="success",confirmed=True,expected_project_version=1))
     engine.handle(message("cancel",rid="cancel-1",target_request_id="task-1")); engine.active_request=None
     engine.handle(message("cancel",rid="cancel-2",target_request_id="task-1"))
     acks=[item for item in events(output) if item["type"]=="cancel_ack"]
@@ -58,5 +58,18 @@ def test_paused_project_resumes_and_repeated_cancel_is_safe():
 
 def test_terminal_project_does_not_submit_run():
     control=Control(["failed"]); output=io.BytesIO(); engine=RealEngine(control.project,control,output,0.001)
-    engine.handle(message("start",task="approved",scenario="success",confirmed=True))
+    engine.handle(message("start",task="approved",scenario="success",confirmed=True,expected_project_version=1))
     assert events(output)[0]["type"] == "failure" and control.commands == ["status"]
+
+def test_prepare_returns_bounded_identity_and_version_snapshot():
+    control=Control(["ready"]); output=io.BytesIO(); engine=RealEngine(control.project,control,output,0.001)
+    engine.handle(message("prepare")); result=events(output)[0]
+    assert result == {"protocol_version":1,"request_id":"request-1","type":"project_snapshot",
+        "project_id":str(control.project),"project_status":"ready","project_version":1,
+        "run_allowed":True,"tasks":{"total":2,"by_state":{"integrated":2}}}
+
+def test_version_change_invalidates_confirmation_before_run():
+    control=Control(["ready"]); control.version=2; output=io.BytesIO(); engine=RealEngine(control.project,control,output,0.001)
+    engine.handle(message("start",task="approved",scenario="success",confirmed=True,expected_project_version=1))
+    result=events(output)[0]; assert result["type"] == "failure" and result["code"] == "stale_confirmation"
+    assert control.commands == ["status"]
