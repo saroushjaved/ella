@@ -29,7 +29,7 @@ No inference, paid call, VM operation, generated-code execution, benchmark contr
 
 ## Next step
 
-Add a model-free desktop-to-real-conductor fixture with a seeded runnable project, then exercise status snapshot refresh and stale-version rejection across the actual Qt/Python subprocess and named-pipe boundary without launching work.
+Add bounded idle status watching so the execution panel proactively clears a displayed authorization when the selected project version changes before the user presses Run; retain the submission-time version fence.
 
 ## Real adapter — 2026-11-15
 
@@ -55,6 +55,18 @@ No inference, paid call, VM operation, generated-code execution, benchmark contr
 - Final focused desktop execution-service test after real-mode wording review: passed in 5.91 seconds.
 
 No real run/resume request, inference, paid call, VM operation, generated-code execution, benchmark controller, or project mutation was performed. M11/release acceptance remains open.
+
+## Model-free real boundary fixture — 2026-11-19
+
+- Added a test-only seeder that creates a temporary Git repository and `ready` LocalForge project using typed `init` and supplied-plan operations. It performs no inference or run/resume.
+- The Qt test launches the real conductor and `localforge.integration.real_engine`, obtains a version-bound snapshot through the authenticated current-user named pipe, then cancels only the temporary fixture project to advance its durable version.
+- Submitting the retained confirmation returns `stale_confirmation`; the test verifies no `run` or `resume` is submitted.
+- The fixture owns and stops its conductor, and all repository/state/assets/settings data live under temporary directories.
+- `ctest --test-dir build-dev --output-on-failure -R ella_execution_service_tests`: exit 0; passed in 9.47 seconds. The CTest capture environment required a 30-second bounded seed-process deadline; observed successful runtime was under 10 seconds.
+- Final `./scripts/check.ps1 -Component Ella`: exit 0; build succeeded and 3/3 Qt tests passed in 12.77 seconds.
+- Final integration/control/IPC/MCP regression: 164 passed in 30.76 seconds.
+
+No inference, paid call, VM operation, sandbox execution, generated code, benchmark controller, or non-temporary project mutation occurred. M11/release acceptance remains open.
 
 ## In-product engine configuration — 2026-11-15
 

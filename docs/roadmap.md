@@ -17,7 +17,8 @@
 - [x] Add in-product, validated existing-project configuration and owned conductor lifecycle setup without expanding the protocol to arbitrary paths or commands.
 - [x] Add safe authenticated discovery of projects already present in a selected state root, avoiding manual UUID entry and without reading SQLite from the desktop process.
 - [x] Bind the run confirmation screen to a fresh project status/version snapshot and reject authorization when that durable version changes.
-- [ ] Add a model-free desktop-to-real-conductor fixture with a seeded runnable project to exercise snapshot refresh and stale-version rejection across the actual Qt/Python process boundary.
+- [x] Add a model-free desktop-to-real-conductor fixture with a seeded runnable project to exercise snapshot refresh and stale-version rejection across the actual Qt/Python process boundary.
+- [ ] Add bounded idle status watching so the panel proactively clears a displayed authorization when the selected project version changes before the user presses Run.
 
 ## 3. General assistant coordination and memory
 

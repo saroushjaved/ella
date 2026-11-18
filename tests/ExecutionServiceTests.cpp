@@ -2,6 +2,8 @@
 #include "execution/ExecutionService.h"
 #include <QTemporaryDir>
 #include <QSettings>
+#include <QDir>
+#include <QProcess>
 
 class ExecutionServiceTests: public QObject {
  Q_OBJECT
@@ -15,6 +17,20 @@ private slots:
  void realModeRequiresExplicitConfiguration(){ qputenv("ELLA_ENGINE_MODE","real"); qunsetenv("ELLA_LOCALFORGE_STATE_ROOT"); qunsetenv("ELLA_LOCALFORGE_PROJECT_ID"); ExecutionService service; QVERIFY(!service.simulationMode()); QCOMPARE(service.connectionState(),QString("unavailable")); qputenv("ELLA_ENGINE_MODE","fake"); }
  void configurationValidationIsFailClosed(){ QTemporaryDir state,assets,settingsRoot; QVERIFY(state.isValid()&&assets.isValid()&&settingsRoot.isValid()); QCoreApplication::setOrganizationName("EllaTests"); QCoreApplication::setApplicationName("ExecutionServiceTests"); QSettings::setDefaultFormat(QSettings::IniFormat); QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,settingsRoot.path()); ExecutionService service; QVERIFY(!service.configureReal("relative",assets.path(),"bad-id","")); const bool saved=service.configureReal(state.path(),assets.path(),"123e4567-e89b-42d3-a456-426614174000",""); QVERIFY2(saved,qPrintable(service.statusMessage())); QVERIFY(!service.simulationMode()); QCOMPARE(service.configuration().value("projectId").toString(),QString("123e4567-e89b-42d3-a456-426614174000")); service.useSimulation(); QVERIFY(service.simulationMode()); }
  void ownedConductorLifecycle(){ QTemporaryDir state,assets; QVERIFY(state.isValid()&&assets.isValid()); ExecutionService service; QVERIFY(service.configureReal(state.path(),assets.path(),"","")); QVERIFY(service.startConductor()); QVERIFY(service.conductorOwned()); QTRY_VERIFY_WITH_TIMEOUT(service.available(),4000); service.discoverProjects(); QTRY_VERIFY_WITH_TIMEOUT(service.statusMessage().contains("No LocalForge projects"),3000); QVERIFY(service.projects().isEmpty()); QVERIFY(!service.selectProject("123e4567-e89b-42d3-a456-426614174000")); service.stopOwnedConductor(); QVERIFY(!service.conductorOwned()); service.useSimulation(); }
+ void realBoundarySnapshotRejectsStaleVersion(){
+  QTemporaryDir state,assets,repository,settingsRoot; QVERIFY(state.isValid()&&assets.isValid()&&repository.isValid()&&settingsRoot.isValid());
+  QSettings::setDefaultFormat(QSettings::IniFormat); QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,settingsRoot.path());
+  const QString root=QDir(QCoreApplication::applicationDirPath()).absoluteFilePath("..");
+  const QString python=qEnvironmentVariable("ELLA_FAKE_ENGINE_PYTHON"); QVERIFY(!python.isEmpty());
+  QProcess seed; seed.setWorkingDirectory(root); seed.start(python,{"-I",QDir(root).filePath("engine/tests/integration/seed_ready_project.py"),"--state-root",state.path(),"--repository",QDir(repository.path()).filePath("project")});
+  QVERIFY(seed.waitForFinished(30000)); QCOMPARE(seed.exitCode(),0); const QString projectId=QString::fromUtf8(seed.readAllStandardOutput()).trimmed(); QVERIFY(!projectId.isEmpty());
+  ExecutionService service; QVERIFY(service.configureReal(state.path(),assets.path(),projectId,"")); QVERIFY(service.startConductor()); QTRY_VERIFY_WITH_TIMEOUT(service.available(),5000);
+  service.prepareRealRun(); QTRY_VERIFY_WITH_TIMEOUT(!service.projectSnapshot().isEmpty(),4000); QCOMPARE(service.projectSnapshot().value("projectId").toString(),projectId); QVERIFY(service.projectSnapshot().value("runAllowed").toBool()); const int version=service.projectSnapshot().value("version").toInt();
+  QProcess cancel; cancel.setWorkingDirectory(root); cancel.start(python,{"-I","-m","localforge","cancel","--state-root",state.path(),"--assets-root",assets.path(),"--no-start","--expected-version",QString::number(version),"--json",projectId});
+  QVERIFY(cancel.waitForFinished(10000)); QCOMPARE(cancel.exitCode(),0);
+  service.startTask("Do not run stale authorization","success",true); QTRY_COMPARE_WITH_TIMEOUT(service.taskState(),QString("failed"),4000); QVERIFY(service.resultText().contains("changed"));
+  service.stopOwnedConductor(); QVERIFY(!service.conductorOwned()); service.useSimulation();
+ }
 };
 QTEST_MAIN(ExecutionServiceTests)
 #include "ExecutionServiceTests.moc"

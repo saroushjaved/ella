@@ -147,7 +147,7 @@ if(BUILD_TESTING)
     add_test(NAME ella_execution_service_tests COMMAND ellaExecutionServiceTests)
     set_tests_properties(ella_execution_service_tests PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;ELLA_ENGINE_MODE=simulation;ELLA_FAKE_ENGINE_PYTHON=${CMAKE_SOURCE_DIR}/engine/.venv/Scripts/python.exe"
-        TIMEOUT 30)
+        TIMEOUT 60)
 endif()
 if(BUILD_TESTING AND ELLA_BUILD_SCALE_BENCHMARKS)
     add_executable(ellaRetrievalBenchmark tests/RetrievalBenchmark.cpp)

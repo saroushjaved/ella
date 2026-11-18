@@ -22,4 +22,6 @@ Project discovery is a read-only conductor operation over the same authenticated
 
 Real-run authorization is version-bound. The bridge returns a correlated snapshot containing the selected project ID, status, durable version, and bounded task counts. ELLA enables confirmation only for runnable `ready` or `paused` snapshots and sends the captured version with `start`. The bridge reads status again immediately before mutation and rejects `stale_confirmation` if the durable version differs. Refresh, reconnect, project selection, timeout, failure, and run submission clear the prior snapshot and confirmation.
 
+The desktop integration test seeds a temporary project through `ControlService` `init` plus a supplied reviewed plan, launches the real conductor process, and uses the actual named-pipe bridge. It obtains a runnable snapshot, changes the fixture version through authenticated cancellation, and verifies the stale snapshot cannot submit `run`/`resume`. The fixture performs no inference, worker/reviewer call, sandbox/VM work, generated-code execution, or mutation outside its temporary roots.
+
 Large or machine-specific assets—VM disks, model weights, live databases, qualification trees, and operational logs—remain external and must be supplied through explicit configuration rather than committed paths.
