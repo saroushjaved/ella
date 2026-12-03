@@ -54,15 +54,16 @@ signals:
     void projectsChanged();
     void projectSnapshotChanged();
 private slots:
-    void readOutput(); void processFinished(int, QProcess::ExitStatus); void timedOut();
+    void readOutput(); void processFinished(int, QProcess::ExitStatus); void timedOut(); void watchProjectSnapshot();
 private:
     void ensureStarted(); void restartEndpoint(); void send(const QJsonObject&); void handle(const QJsonObject&); void failOnce(const QString&);
-    QString nextId(const QString& prefix); void setTaskState(const QString&, const QString& = {});
-    QProcess m_process; QTimer m_timeout; QByteArray m_buffer; QString m_connection="starting";
+    QString nextId(const QString& prefix); void setTaskState(const QString&, const QString& = {}); void clearProjectSnapshot();
+    QProcess m_process; QTimer m_timeout, m_snapshotWatch; QByteArray m_buffer; QString m_connection="starting";
     QString m_taskState="idle", m_status="Start a deterministic simulation.", m_result, m_activeId; int m_progress=0, m_lastSequence=0; quint64 m_counter=0;
     bool m_simulationMode=true;
     QString m_stateRoot, m_assetsRoot, m_projectId, m_configFile, m_conductorState="not started", m_catalogRequestId, m_snapshotRequestId;
     QProcess m_conductor;
     QVariantList m_projects;
     QVariantMap m_projectSnapshot;
+    bool m_snapshotWatchRequest=false;
 };

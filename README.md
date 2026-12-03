@@ -55,6 +55,8 @@ Real mode performs a read-only health/status request at connection. It never ini
 
 Before a real run, the Execution lab refreshes an authenticated project snapshot and displays its UUID, lifecycle state, and durable version. Authorization is bound to that exact version. If LocalForge changes before submission, the bridge rejects the request and requires another refresh and confirmation.
 
+While a runnable snapshot remains displayed, ELLA checks it through the same authenticated status boundary every two seconds with at most one request in flight. A version, lifecycle state, or run-eligibility change clears the displayed snapshot and confirmation immediately; submission still performs the independent version check.
+
 The test suite includes a model-free real-boundary fixture. It creates a temporary Git repository and `ready` LocalForge project through typed control APIs, crosses the actual Qt subprocess and authenticated named-pipe path, then advances only that temporary project to prove stale authorization is rejected without starting execution.
 
 The same values can now be configured under **Settings → Local execution engine**. ELLA validates existing absolute state/assets folders and an optional existing TOML file of at most 1 MiB before saving them locally. Start or connect to the conductor, choose **Discover**, and select one of the bounded safe project summaries returned through the authenticated pipe. **Start configured conductor** launches only the fixed `localforge.conductor.server` module. **Stop ELLA-owned conductor** never targets an externally started process. Environment-variable launch may still pin a UUIDv4 project directly for automation.

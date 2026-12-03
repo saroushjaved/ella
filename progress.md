@@ -29,7 +29,20 @@ No inference, paid call, VM operation, generated-code execution, benchmark contr
 
 ## Next step
 
-Add bounded idle status watching so the execution panel proactively clears a displayed authorization when the selected project version changes before the user presses Run; retain the submission-time version fence.
+Define the first narrow intent-routing and confirmation policy between ELLA's knowledge surfaces and the execution boundary without granting new engine capabilities.
+
+## Bounded idle authorization watch — 2026-11-19
+
+- A runnable real-project snapshot starts a two-second idle watcher over the existing authenticated, bounded `prepare` request; at most one status request can be in flight.
+- Identical watcher responses remain silent. Any version, lifecycle state, or run-eligibility change clears the snapshot, which also unchecks the QML authorization control.
+- Watch failure, timeout, bridge disconnect, endpoint restart, project/configuration change, mode change, or run submission also clears the snapshot. The bridge's independent submission-time version fence remains mandatory.
+- The real-boundary fixture now waits through the owned-conductor endpoint restart, mutates the temporary project, verifies the watcher clears authorization while the bridge remains available, and verifies a run cannot be submitted from the invalidated snapshot.
+- The real-mode fixtures now own isolated temporary `QSettings` roots and can run independently of test order.
+- Focused execution-service suite after the unchanged-watch-cycle assertion: 12/12 passed in 14.60 seconds.
+- Final `./scripts/check.ps1 -Component Ella`: exit 0; build succeeded and 3/3 Qt tests passed in 17.66 seconds.
+- Final integration/control/IPC/MCP regression: 164 passed in 28.35 seconds.
+
+No inference, paid call, VM operation, sandbox execution, generated code, benchmark controller, run/resume request, or non-temporary project mutation occurred. M11/release acceptance remains open.
 
 ## Real adapter — 2026-11-15
 
