@@ -78,6 +78,23 @@ private slots:
         QVERIFY2(restored["ok"].toBool(),qPrintable(restored["error"].toString())); QVERIFY(restored["restartRequired"].toBool());
         QVERIFY(QFile::exists(original)); QVERIFY(QFile::exists(AppConfig::databasePath()));
     }
+    void assistantSchemaIsBoundedAndBackedUp() {
+        QSqlDatabase db=DatabaseManager::instance().database(); QSqlQuery version(db); QVERIFY(version.exec("PRAGMA user_version")); QVERIFY(version.next()); QCOMPARE(version.value(0).toInt(),3);
+        const QString now="2026-12-04T00:00:00Z",conversation="conversation-1",user="message-user",answer="message-answer";
+        QSqlQuery insert(db); insert.prepare("INSERT INTO assistant_conversations(id,title,provider_mode,status,created_at,updated_at) VALUES(?,?,?,?,?,?)");
+        for(const QVariant& value:QVariantList{conversation,"Test conversation","local","active",now,now})insert.addBindValue(value); QVERIFY(insert.exec());
+        insert.prepare("INSERT INTO assistant_messages(id,conversation_id,sequence,role,status,content,created_at,completed_at) VALUES(?,?,?,?,?,?,?,?)");
+        for(const QVariant& value:QVariantList{user,conversation,0,"user","completed","What did I learn?",now,now})insert.addBindValue(value); QVERIFY(insert.exec());
+        insert.prepare("INSERT INTO assistant_messages(id,conversation_id,sequence,role,status,content,provider,model,created_at,completed_at) VALUES(?,?,?,?,?,?,?,?,?,?)");
+        for(const QVariant& value:QVariantList{answer,conversation,1,"assistant","completed","A cited answer.","fake","fake-model",now,now})insert.addBindValue(value); QVERIFY(insert.exec());
+        insert.prepare("INSERT INTO assistant_citations(message_id,ordinal,file_id,passage_ordinal,title,locator_json,excerpt_sha256) VALUES(?,0,42,3,'Source','{}',?)"); insert.addBindValue(answer); insert.addBindValue(QString(64,'a')); QVERIFY(insert.exec());
+        insert.prepare("INSERT INTO memory_suggestions(id,message_id,proposed_text,category,rationale,status,created_at) VALUES('suggestion-1',?,'Prefers cited answers','preference','Explicit preference','approved',?)"); insert.addBindValue(answer); insert.addBindValue(now); QVERIFY(insert.exec());
+        QVERIFY(QSqlQuery(db).exec("INSERT INTO assistant_memories(id,suggestion_id,memory_text,category,provenance_json,created_at,updated_at) VALUES('memory-1','suggestion-1','Prefers cited answers','preference','{}','2026-12-04T00:00:00Z','2026-12-04T00:00:00Z')"));
+        QSqlQuery invalid(db); QVERIFY(!invalid.exec("INSERT INTO assistant_messages(id,conversation_id,sequence,role,status,created_at) VALUES('bad','conversation-1',2,'tool','completed','2026-12-04T00:00:00Z')"));
+        WorkspaceService service; QSignalSpy completed(&service,&WorkspaceService::operationFinished); const QString archive=data.filePath("assistant.ella-backup"); QVERIFY(service.backupLibrary(archive)["queued"].toBool());
+        QTRY_COMPARE_WITH_TIMEOUT(completed.size(),1,15000); QVERIFY2(completed.takeFirst()[0].toMap()["ok"].toBool(),qPrintable(service.status())); QZipReader zip(archive); const QJsonObject exported=QJsonDocument::fromJson(zip.fileData("assistant.json")).object(); QCOMPARE(exported["conversations"].toArray().size(),1); QCOMPARE(exported["memories"].toArray().size(),1);
+        QVERIFY(QSqlQuery(db).exec("DELETE FROM assistant_conversations WHERE id='conversation-1'")); QSqlQuery count(db); QVERIFY(count.exec("SELECT COUNT(*) FROM assistant_messages WHERE conversation_id='conversation-1'")); QVERIFY(count.next()); QCOMPARE(count.value(0).toInt(),0);
+    }
     void invalidRestoreLeavesLibraryUntouched() {
         const QString invalid=data.filePath("invalid.zip");
         {QZipWriter zip(invalid); zip.addFile("../escape",QByteArray("bad")); zip.close();}

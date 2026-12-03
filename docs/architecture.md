@@ -27,3 +27,7 @@ Runnable snapshots are watched only while idle. The desktop reuses the bounded `
 The desktop integration test seeds a temporary project through `ControlService` `init` plus a supplied reviewed plan, launches the real conductor process, and uses the actual named-pipe bridge. It obtains a runnable snapshot, changes the fixture version through authenticated cancellation, and verifies the stale snapshot cannot submit `run`/`resume`. The fixture performs no inference, worker/reviewer call, sandbox/VM work, generated-code execution, or mutation outside its temporary roots.
 
 Large or machine-specific assets—VM disks, model weights, live databases, qualification trees, and operational logs—remain external and must be supplied through explicit configuration rather than committed paths.
+
+## Conversational assistant boundary
+
+[ADR 0002](decisions/0002-assistant-trust-and-persistence.md) defines the Core Assistant v1 trust and persistence model. The desktop owns retrieval, citations, conversation state, memory approval, and execution drafts. The future assistant subprocess receives only bounded context selected by the desktop and has no database, filesystem, shell, or LocalForge control authority. Assistant state is stored in schema version 3 and is included in full backups plus the structured knowledge export.

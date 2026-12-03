@@ -77,6 +77,14 @@ QVariantMap backup(const QString& path, bool knowledgeOnly) {
                         {"documentNotes",rows(source.db,"SELECT n.*,f.path AS source_path FROM document_notes n JOIN files f ON f.id=n.file_id")},
                         {"sourceLinks",rows(source.db,"SELECT * FROM note_links")}};
     zip.addFile("annotations.json",QJsonDocument(exports).toJson());
+    QJsonObject assistant{{"conversations",rows(source.db,"SELECT * FROM assistant_conversations")},
+                          {"messages",rows(source.db,"SELECT * FROM assistant_messages")},
+                          {"citations",rows(source.db,"SELECT * FROM assistant_citations")},
+                          {"memorySuggestions",rows(source.db,"SELECT * FROM memory_suggestions")},
+                          {"memories",rows(source.db,"SELECT * FROM assistant_memories")},
+                          {"executionDrafts",rows(source.db,"SELECT * FROM execution_drafts")},
+                          {"activity",rows(source.db,"SELECT * FROM assistant_activity")}};
+    zip.addFile("assistant.json",QJsonDocument(assistant).toJson());
     zip.addFile("manifest.json",QJsonDocument(manifest).toJson());
     zip.close();
     if(zip.status()!=QZipWriter::NoError) return failure("Could not finish the archive; destination was left unchanged.");
@@ -105,7 +113,7 @@ QVariantMap stageRestore(const QString& path) {
         Connection db(stage+"/library.sqlite");
         QSqlQuery check(db.db);
         if(!db.db.isOpen() || !check.exec("PRAGMA quick_check") || !check.next() || check.value(0)!="ok") return failure("Backup database failed its integrity check.");
-        if(!check.exec("PRAGMA user_version") || !check.next() || check.value(0).toInt()>2) return failure("Backup requires a newer ELLA version.");
+        if(!check.exec("PRAGMA user_version") || !check.next() || check.value(0).toInt()>3) return failure("Backup requires a newer ELLA version.");
         if(!db.db.transaction()) return failure("Cannot prepare restored notes.");
         QSet<int> ids;
         for(const auto& value:manifest["notes"].toArray()) {

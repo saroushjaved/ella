@@ -22,9 +22,13 @@
 
 ## 3. General assistant coordination and memory
 
-- Define intent routing and confirmation policy across knowledge and execution.
+- [x] Define the assistant trust boundary, persistence schema, memory approval rule, and execution-draft confirmation policy.
+- [ ] Add the bounded local/cloud assistant inference endpoint and Qt lifecycle service.
+- [ ] Add deterministic grounded retrieval, validated citations, and the dedicated Assistant page.
+- [ ] Add reviewable memory suggestions, approved-memory retrieval, and user controls.
+- [ ] Add deterministic intent routing and guarded execution-draft handoff.
 - Add user-visible task history, provenance, and recoverable state.
-- Design memory promotion/retention separately from raw library indexing and engine logs.
+- [x] Design memory promotion/retention separately from raw library indexing and engine logs.
 
 ## 4. Voice, additional tools, and proactive workflows
 

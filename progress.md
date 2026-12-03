@@ -29,7 +29,16 @@ No inference, paid call, VM operation, generated-code execution, benchmark contr
 
 ## Next step
 
-Define the first narrow intent-routing and confirmation policy between ELLA's knowledge surfaces and the execution boundary without granting new engine capabilities.
+Implement the bounded assistant inference protocol and deterministic fake endpoint, then add the Qt lifecycle service without granting database, filesystem, shell, or LocalForge authority.
+
+## Core Assistant persistence foundation — 2026-12-04
+
+- ADR 0002 fixes the assistant trust boundary: Qt owns retrieval, persistence, memory approval, and execution handoff; model-facing processes receive bounded data and no ambient authority.
+- Library schema version 3 adds conversations, ordered messages, validated citation records, reviewable memory suggestions, approved memories, execution drafts, and safe activity records with constrained states and cascade behavior.
+- Full backups retain the authoritative database, knowledge exports add a structured `assistant.json`, and restore rejects databases newer than schema version 3.
+- Real execution remains opt-in preview. An assistant execution draft can never carry confirmation or directly submit `run`/`resume`.
+- Focused workspace/schema/backup suite: passed in 0.35 seconds.
+- Final `./scripts/check.ps1 -Component Ella`: exit 0; build succeeded and 3/3 Qt tests passed in 17.47 seconds.
 
 ## Bounded idle authorization watch — 2026-11-19
 

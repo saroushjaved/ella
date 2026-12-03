@@ -425,7 +425,7 @@ bool DatabaseManager::migrate()
     }
     const int current = version.value(0).toInt();
     version.finish();
-    constexpr int supported = 2;
+    constexpr int supported = 3;
     if (current > supported) {
         m_lastError = QStringLiteral("This library was created by a newer ELLA. Install that version to open it.");
         return false;
@@ -434,7 +434,7 @@ bool DatabaseManager::migrate()
     // VACUUM INTO creates a consistent snapshot including WAL pages. Never move,
     // replace or reset the source database when a migration fails.
     if (db.tables().contains(QStringLiteral("files"))) {
-        const QString backup = AppConfig::databasePath() + QStringLiteral(".before-v2-")
+        const QString backup = AppConfig::databasePath() + QStringLiteral(".before-v3-")
             + QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMdd-HHmmsszzz")) + QStringLiteral(".sqlite");
         QSqlQuery copy(db);
         copy.prepare(QStringLiteral("VACUUM INTO ?"));
@@ -470,7 +470,20 @@ bool DatabaseManager::migrate()
         QStringLiteral("CREATE INDEX IF NOT EXISTS idx_files_active_sort ON files(removed_at,indexed_at DESC,id)"),
         QStringLiteral("CREATE INDEX IF NOT EXISTS idx_files_extension ON files(extension)"),
         QStringLiteral("CREATE INDEX IF NOT EXISTS idx_file_collections_collection ON file_collections(collection_id,file_id)"),
-        QStringLiteral("PRAGMA user_version=2")
+        QStringLiteral("CREATE TABLE IF NOT EXISTS assistant_conversations(id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '', provider_mode TEXT NOT NULL DEFAULT 'local' CHECK(provider_mode IN ('local','cloud')), status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','archived')), created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS assistant_messages(id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES assistant_conversations(id) ON DELETE CASCADE, sequence INTEGER NOT NULL, role TEXT NOT NULL CHECK(role IN ('user','assistant','system')), status TEXT NOT NULL CHECK(status IN ('pending','streaming','completed','interrupted','failed')), content TEXT NOT NULL DEFAULT '', provider TEXT, model TEXT, error_code TEXT, created_at TEXT NOT NULL, completed_at TEXT, UNIQUE(conversation_id,sequence))"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS idx_assistant_messages_conversation ON assistant_messages(conversation_id,sequence)"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS assistant_citations(message_id TEXT NOT NULL REFERENCES assistant_messages(id) ON DELETE CASCADE, ordinal INTEGER NOT NULL, file_id INTEGER NOT NULL, passage_ordinal INTEGER, title TEXT NOT NULL DEFAULT '', locator_json TEXT NOT NULL DEFAULT '{}', excerpt_sha256 TEXT NOT NULL, PRIMARY KEY(message_id,ordinal))"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS idx_assistant_citations_file ON assistant_citations(file_id,message_id)"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS memory_suggestions(id TEXT PRIMARY KEY, message_id TEXT NOT NULL REFERENCES assistant_messages(id) ON DELETE CASCADE, proposed_text TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'preference', rationale TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')), created_at TEXT NOT NULL, reviewed_at TEXT)"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS idx_memory_suggestions_status ON memory_suggestions(status,created_at)"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS assistant_memories(id TEXT PRIMARY KEY, suggestion_id TEXT UNIQUE REFERENCES memory_suggestions(id) ON DELETE SET NULL, memory_text TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'preference', provenance_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT)"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS idx_assistant_memories_active ON assistant_memories(deleted_at,updated_at DESC)"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS execution_drafts(id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES assistant_conversations(id) ON DELETE CASCADE, message_id TEXT NOT NULL REFERENCES assistant_messages(id) ON DELETE CASCADE, project_id TEXT, objective TEXT NOT NULL, rationale TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','handed_off','expired')), created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS idx_execution_drafts_conversation ON execution_drafts(conversation_id,created_at DESC)"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS assistant_activity(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, conversation_id TEXT REFERENCES assistant_conversations(id) ON DELETE SET NULL, entity_id TEXT, safe_metadata_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL)"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS idx_assistant_activity_time ON assistant_activity(created_at DESC,id DESC)"),
+        QStringLiteral("PRAGMA user_version=3")
     };
     for (const QString& statement : changes) {
         QSqlQuery query(db);
