@@ -23,7 +23,8 @@
 ## 3. General assistant coordination and memory
 
 - [x] Define the assistant trust boundary, persistence schema, memory approval rule, and execution-draft confirmation policy.
-- [ ] Add the bounded local/cloud assistant inference endpoint and Qt lifecycle service.
+- [x] Add the bounded assistant protocol, deterministic fake endpoint, and Qt lifecycle service.
+- [ ] Add explicitly configured local and cloud provider adapters without silent fallback.
 - [ ] Add deterministic grounded retrieval, validated citations, and the dedicated Assistant page.
 - [ ] Add reviewable memory suggestions, approved-memory retrieval, and user controls.
 - [ ] Add deterministic intent routing and guarded execution-draft handoff.

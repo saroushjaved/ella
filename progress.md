@@ -29,7 +29,17 @@ No inference, paid call, VM operation, generated-code execution, benchmark contr
 
 ## Next step
 
-Implement the bounded assistant inference protocol and deterministic fake endpoint, then add the Qt lifecycle service without granting database, filesystem, shell, or LocalForge authority.
+Add explicitly configured local OpenAI-compatible and optional cloud Responses provider adapters behind the validated assistant boundary, with fake transports and no silent fallback.
+
+## Deterministic assistant boundary — 2026-12-04
+
+- Added a separate protocol v1 with 64 KiB frames, bounded prompt/excerpt/approved-memory records, exact nested keys, and no paths, commands, credentials, confirmation state, or arbitrary arguments.
+- Added a deterministic fake assistant supporting correlated ordered streaming, allow-listed citations, cancellation, failure, timeout, malformed response, disconnect, and owned shutdown without model, network, database, filesystem, or LocalForge access.
+- Added `AssistantService` as the Qt lifecycle and validation boundary. It caps assembled answers, rejects unsupplied citations, and is registered for later QML use without exposing a product surface yet.
+- Python assistant protocol suite: 5 passed in 0.12 seconds.
+- Focused Qt assistant lifecycle suite: passed in 3.44 seconds.
+- Final `./scripts/check.ps1 -Component Ella`: exit 0; build succeeded and 4/4 Qt suites passed in 21.06 seconds.
+- Final integration/control/IPC/MCP regression: 169 passed in 28.47 seconds.
 
 ## Core Assistant persistence foundation — 2026-12-04
 

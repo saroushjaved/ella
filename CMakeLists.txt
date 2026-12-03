@@ -31,6 +31,8 @@ add_library(ellaCore STATIC
     src/core/Types.h
     src/core/WorkspaceService.cpp
     src/core/WorkspaceService.h
+    src/assistant/AssistantService.cpp
+    src/assistant/AssistantService.h
     src/execution/ExecutionService.cpp
     src/execution/ExecutionService.h
     src/database/DatabaseManager.cpp
@@ -148,6 +150,12 @@ if(BUILD_TESTING)
     set_tests_properties(ella_execution_service_tests PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;ELLA_ENGINE_MODE=simulation;ELLA_FAKE_ENGINE_PYTHON=${CMAKE_SOURCE_DIR}/engine/.venv/Scripts/python.exe"
         TIMEOUT 60)
+    add_executable(ellaAssistantServiceTests tests/AssistantServiceTests.cpp)
+    target_link_libraries(ellaAssistantServiceTests PRIVATE ellaCore Qt6::Test)
+    add_test(NAME ella_assistant_service_tests COMMAND ellaAssistantServiceTests)
+    set_tests_properties(ella_assistant_service_tests PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;ELLA_ASSISTANT_PYTHON=${CMAKE_SOURCE_DIR}/engine/.venv/Scripts/python.exe"
+        TIMEOUT 30)
 endif()
 if(BUILD_TESTING AND ELLA_BUILD_SCALE_BENCHMARKS)
     add_executable(ellaRetrievalBenchmark tests/RetrievalBenchmark.cpp)

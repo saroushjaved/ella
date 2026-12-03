@@ -20,3 +20,9 @@ Conversations, terminal messages, validated citations, memory suggestions, appro
 - Backup and restore naturally preserve assistant state because the SQLite snapshot is authoritative; knowledge export also contains a structured `assistant.json` copy.
 - Real LocalForge execution remains opt-in preview and its M11 qualification is independent of assistant release acceptance.
 - Voice, external connectors, proactive automation, and cross-platform packaging remain outside Core Assistant v1.
+
+## Initial protocol
+
+The first endpoint is deterministic and model-free. A desktop-owned Python subprocess communicates through inherited standard-I/O pipes using protocol version 1 and newline-delimited JSON frames capped at 65,536 bytes. Requests are limited to `hello`, `chat`, `cancel`, and `shutdown`. Chat accepts at most 8,192 prompt characters, 12 excerpts of 4,096 characters, and 10 approved memories of 1,024 characters. Nested records use exact key sets and cannot carry paths, commands, provider credentials, confirmation state, or arbitrary arguments.
+
+The endpoint returns correlated acceptance, ordered answer chunks, cancellation acknowledgement, and one terminal success/failure/cancelled result. The desktop caps the assembled answer at 16,384 characters and accepts citations only for excerpt IDs supplied in that request. Timeout, malformed/oversized frames, correlation errors, invalid ordering, disconnect, and shutdown fail closed. This fake lifecycle does not access the network, database, filesystem, model runtime, or LocalForge conductor.
