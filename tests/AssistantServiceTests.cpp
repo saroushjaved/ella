@@ -1,5 +1,7 @@
 #include <QtTest>
 #include "assistant/AssistantService.h"
+#include <QTemporaryDir>
+#include <QSettings>
 
 class AssistantServiceTests:public QObject {
  Q_OBJECT
@@ -10,6 +12,7 @@ private slots:
  void cancellationIsTerminal(){AssistantService service;QTRY_VERIFY_WITH_TIMEOUT(service.available(),3000);QVERIFY(service.sendPrompt("Cancel",contexts(),{},"cancellation"));service.cancel();service.cancel();QTRY_COMPARE_WITH_TIMEOUT(service.requestState(),QString("cancelled"),3000);}
  void failureTimeoutMalformedAndDisconnect(){for(const QString scenario:QStringList{"failure","timeout","malformed","disconnect"}){AssistantService service;QTRY_VERIFY_WITH_TIMEOUT(service.available(),3000);QVERIFY(service.sendPrompt("Test",contexts(),{},scenario));QTRY_COMPARE_WITH_TIMEOUT(service.requestState(),QString("failed"),3000);}}
  void rejectsAmbientAuthorityAndOversize(){AssistantService service;QTRY_VERIFY_WITH_TIMEOUT(service.available(),3000);QVariantMap context=contexts().first().toMap();context["path"]="C:/private";QVERIFY(!service.sendPrompt("No path",{context},{}));QVERIFY(!service.sendPrompt(QString(8193,'x'),{},{}));QVERIFY(!service.active());}
+ void providerConfigurationIsExplicitAndFailClosed(){QTemporaryDir settingsRoot;QVERIFY(settingsRoot.isValid());QCoreApplication::setOrganizationName("EllaTests");QCoreApplication::setApplicationName("AssistantServiceTests");QSettings::setDefaultFormat(QSettings::IniFormat);QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,settingsRoot.path());AssistantService service;QVERIFY(!service.configureLocal("https://example.com/v1","model"));QVERIFY(service.configureLocal("http://127.0.0.1:8080/v1","local-model"));QCOMPARE(service.configuration().value("mode").toString(),QString("local"));QTRY_VERIFY_WITH_TIMEOUT(service.available(),3000);QVERIFY(!service.configureCloud("cloud-model","bad\nkey"));QVERIFY(service.configureCloud("cloud-model","test-secret"));QCOMPARE(service.configuration().value("mode").toString(),QString("cloud"));QVERIFY(service.configuration().value("cloudCredentialStored").toBool());QTRY_VERIFY_WITH_TIMEOUT(service.available(),3000);service.useSimulation();QVERIFY(service.simulationMode());QTRY_VERIFY_WITH_TIMEOUT(service.available(),3000);}
 };
 QTEST_MAIN(AssistantServiceTests)
 #include "AssistantServiceTests.moc"

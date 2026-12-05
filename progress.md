@@ -29,7 +29,18 @@ No inference, paid call, VM operation, generated-code execution, benchmark contr
 
 ## Next step
 
-Add explicitly configured local OpenAI-compatible and optional cloud Responses provider adapters behind the validated assistant boundary, with fake transports and no silent fallback.
+Add deterministic grounded retrieval and citation assembly in the desktop, then persist validated conversations before exposing the dedicated Assistant page.
+
+## Explicit assistant providers — 2026-12-04
+
+- Added a loopback-only OpenAI-compatible local adapter and a cloud adapter fixed to the OpenAI Responses endpoint; both require strict JSON answers and supplied citation IDs.
+- Provider selection is explicit (`simulation`, `local`, or `cloud`). Failure is terminal and never triggers fallback or changes destination.
+- Cloud API keys are protected with the existing Windows DPAPI boundary, omitted from configuration properties, passed only to the owned child environment, and removed there after startup.
+- Added injected bounded HTTP transport tests for destination, credential, identity, output-shape, unknown/duplicate citations, and no-fallback behavior. No network or model call was made.
+- Offline assistant protocol/provider suites: 12 passed in 0.16 seconds.
+- Focused Qt assistant configuration/lifecycle suite: passed in 3.94 seconds.
+- Full desktop regression: 4/4 CTest suites passed in 22.21 seconds.
+- Full selected Python integration regression: 176 passed in 30.56 seconds.
 
 ## Deterministic assistant boundary — 2026-12-04
 

@@ -6,16 +6,25 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QProcessEnvironment>
+#include <QSettings>
+#include <QUrl>
+#include "core/SecureStorage.h"
 
 namespace { constexpr int MaxFrame=65536,TimeoutMs=1800,MaxPrompt=8192,MaxAnswer=16384; }
 
 AssistantService::AssistantService(QObject* parent):QObject(parent) {
+    QSettings settings;m_mode=qEnvironmentVariable("ELLA_ASSISTANT_MODE",settings.value("assistant/mode","simulation").toString());
+    m_baseUrl=qEnvironmentVariable("ELLA_ASSISTANT_BASE_URL",settings.value("assistant/baseUrl",m_baseUrl).toString());
+    m_model=qEnvironmentVariable("ELLA_ASSISTANT_MODEL",settings.value("assistant/model",m_model).toString());m_cloudKeyEncrypted=settings.value("assistant/cloudKey").toString();
+    if(m_mode!="simulation"&&m_mode!="local"&&m_mode!="cloud")m_mode="simulation";
     m_process.setProcessChannelMode(QProcess::SeparateChannels);
     connect(&m_process,&QProcess::readyReadStandardOutput,this,&AssistantService::readOutput);
     connect(&m_process,qOverload<int,QProcess::ExitStatus>(&QProcess::finished),this,&AssistantService::processFinished);
     m_timeout.setSingleShot(true);connect(&m_timeout,&QTimer::timeout,this,&AssistantService::timedOut);
     ensureStarted();
 }
+QVariantMap AssistantService::configuration()const{return {{"mode",m_mode},{"baseUrl",m_mode=="local"?m_baseUrl:QString()},{"model",m_model},{"cloudCredentialStored",!m_cloudKeyEncrypted.isEmpty()}};}
 AssistantService::~AssistantService(){
     if(m_process.state()==QProcess::NotRunning)return;
     send({{"protocol_version",1},{"request_id",nextId("shutdown")},{"type","shutdown"}});m_process.closeWriteChannel();
@@ -26,10 +35,24 @@ void AssistantService::ensureStarted(){
     if(m_process.state()!=QProcess::NotRunning)return;
     const QString root=QDir(QCoreApplication::applicationDirPath()).absoluteFilePath("..");
     const QString python=qEnvironmentVariable("ELLA_ASSISTANT_PYTHON",qEnvironmentVariable("ELLA_FAKE_ENGINE_PYTHON",QDir(root).filePath("engine/.venv/Scripts/python.exe")));
-    m_process.setWorkingDirectory(root);m_process.start(python,{"-I","-m","localforge.integration.fake_assistant"});
+    QStringList arguments={"-I","-m",m_mode=="simulation"?"localforge.integration.fake_assistant":"localforge.integration.assistant_engine"};
+    QProcessEnvironment environment=QProcessEnvironment::systemEnvironment();
+    if(m_mode!="simulation"){arguments<<"--provider"<<m_mode<<"--model"<<m_model;if(m_mode=="local")arguments<<"--base-url"<<m_baseUrl;else{QString error;const QString key=SecureStorage::unprotect(m_cloudKeyEncrypted,&error);if(!error.isEmpty()||key.isEmpty()){m_connection="unavailable";m_status="Cloud assistant credential is unavailable.";emit connectionStateChanged();emit requestStateChanged();return;}environment.insert("ELLA_ASSISTANT_API_KEY",key);}}
+    m_process.setProcessEnvironment(environment);m_process.setWorkingDirectory(root);m_process.start(python,arguments);
     if(!m_process.waitForStarted(1500)){m_connection="unavailable";m_status="Assistant simulation could not start.";emit connectionStateChanged();emit requestStateChanged();return;}
     send({{"protocol_version",1},{"request_id",nextId("hello")},{"type","hello"},{"client","ella-desktop"}});m_timeout.start(TimeoutMs);
 }
+bool AssistantService::configureLocal(const QString& baseUrl,const QString& model){
+    const QUrl url(baseUrl.trimmed());const QString host=url.host().toLower();
+    if((url.scheme()!="http"&&url.scheme()!="https")||(host!="127.0.0.1"&&host!="localhost"&&host!="::1")||!url.userInfo().isEmpty()||url.hasQuery()||url.hasFragment()||model.trimmed().isEmpty()||model.size()>256){m_status="Choose a loopback HTTP(S) endpoint and model.";emit requestStateChanged();return false;}
+    m_mode="local";m_baseUrl=url.toString(QUrl::RemoveQuery|QUrl::RemoveFragment);m_model=model.trimmed();QSettings settings;settings.setValue("assistant/mode",m_mode);settings.setValue("assistant/baseUrl",m_baseUrl);settings.setValue("assistant/model",m_model);settings.sync();if(settings.status()!=QSettings::NoError){m_status="Could not save assistant configuration.";emit requestStateChanged();return false;}emit configurationChanged();reconnect();return true;
+}
+bool AssistantService::configureCloud(const QString& model,const QString& apiKey){
+    if(model.trimmed().isEmpty()||model.size()>256||apiKey.isEmpty()||apiKey.size()>4096||apiKey.contains('\r')||apiKey.contains('\n')){m_status="Enter a valid cloud model and API key.";emit requestStateChanged();return false;}
+    QString error;const QString encrypted=SecureStorage::protect(apiKey,&error);if(!error.isEmpty()||encrypted.isEmpty()){m_status="Could not protect the cloud credential.";emit requestStateChanged();return false;}
+    m_mode="cloud";m_model=model.trimmed();m_cloudKeyEncrypted=encrypted;QSettings settings;settings.setValue("assistant/mode",m_mode);settings.setValue("assistant/model",m_model);settings.setValue("assistant/cloudKey",m_cloudKeyEncrypted);settings.sync();if(settings.status()!=QSettings::NoError){m_status="Could not save assistant configuration.";emit requestStateChanged();return false;}emit configurationChanged();reconnect();return true;
+}
+void AssistantService::useSimulation(){m_mode="simulation";QSettings().setValue("assistant/mode",m_mode);emit configurationChanged();reconnect();}
 void AssistantService::reconnect(){
     if(m_process.state()!=QProcess::NotRunning){m_process.kill();m_process.waitForFinished(500);}m_timeout.stop();m_buffer.clear();m_activeId.clear();m_contextIds.clear();m_connection="starting";m_state="idle";m_status="Restarting assistant simulation.";emit connectionStateChanged();emit requestStateChanged();ensureStarted();
 }

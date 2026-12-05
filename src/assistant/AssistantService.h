@@ -5,6 +5,7 @@
 #include <QSet>
 #include <QTimer>
 #include <QVariantList>
+#include <QVariantMap>
 
 class AssistantService final : public QObject {
     Q_OBJECT
@@ -15,6 +16,8 @@ class AssistantService final : public QObject {
     Q_PROPERTY(QVariantList citations READ citations NOTIFY answerChanged)
     Q_PROPERTY(bool available READ available NOTIFY connectionStateChanged)
     Q_PROPERTY(bool active READ active NOTIFY requestStateChanged)
+    Q_PROPERTY(bool simulationMode READ simulationMode NOTIFY configurationChanged)
+    Q_PROPERTY(QVariantMap configuration READ configuration NOTIFY configurationChanged)
 public:
     explicit AssistantService(QObject* parent=nullptr);
     ~AssistantService() override;
@@ -25,13 +28,19 @@ public:
     QVariantList citations() const { return m_citations; }
     bool available() const { return m_connection=="available"; }
     bool active() const { return m_state=="running" || m_state=="cancelling"; }
+    bool simulationMode() const { return m_mode=="simulation"; }
+    QVariantMap configuration() const;
     Q_INVOKABLE bool sendPrompt(const QString& prompt,const QVariantList& contexts={},const QVariantList& memories={},const QString& simulationScenario="success");
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void reconnect();
+    Q_INVOKABLE bool configureLocal(const QString& baseUrl,const QString& model);
+    Q_INVOKABLE bool configureCloud(const QString& model,const QString& apiKey);
+    Q_INVOKABLE void useSimulation();
 signals:
     void connectionStateChanged();
     void requestStateChanged();
     void answerChanged();
+    void configurationChanged();
 private slots:
     void readOutput();
     void timedOut();
@@ -50,4 +59,5 @@ private:
     QSet<QString> m_contextIds;
     int m_lastSequence=0;
     quint64 m_counter=0;
+    QString m_mode="simulation",m_baseUrl="http://127.0.0.1:8080/v1",m_model="Qwen3.5-9B-Q4_K_M",m_cloudKeyEncrypted;
 };
