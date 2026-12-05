@@ -29,7 +29,16 @@ No inference, paid call, VM operation, generated-code execution, benchmark contr
 
 ## Next step
 
-Expose the grounded conversation coordinator through a dedicated Assistant page with conversation history, source navigation, cancellation, provider setup guidance, and accessible empty/error states.
+Add reviewable memory suggestions, approved-memory retrieval, and user controls without allowing model output to write memory directly.
+
+## Dedicated Assistant experience — 2026-12-06
+
+- Added the Assistant navigation destination with durable conversation history, grounded empty state, streamed response display, cancellation, terminal errors, and citation buttons that reopen the exact Reader location.
+- Added explicit local/cloud provider controls to Settings. Cloud secrets remain write-only; QML sees only whether a protected credential exists.
+- The composer stays disabled until a real provider is explicitly configured and ready, and questions without indexed evidence fail before provider dispatch.
+- Added accessible names, keyboard submission, provider setup guidance, and bounded responsive layouts.
+- Qt QML cache compilation passed, and the offscreen 1440×900 runtime render completed successfully with the complete composer and setup state visible.
+- Full desktop regression: 6/6 CTest suites passed in 22.62 seconds.
 
 ## Grounded retrieval and conversation persistence — 2026-12-06
 

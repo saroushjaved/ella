@@ -51,6 +51,7 @@ ApplicationWindow {
     }
     function showSettings() { if (!leaveCurrentPage()) return; section = "settings"; stack.replace(settingsComponent) }
     function showExecution() { if (!leaveCurrentPage()) return; section = "execution"; stack.replace(executionComponent) }
+    function showAssistant() { if (!leaveCurrentPage()) return; section = "assistant"; stack.replace(assistantComponent) }
     function openReader(fileId, anchor) {
         const details = fileListModel.getDetailsById(fileId)
         if (!details.id) { notify("This source is no longer in the library."); return }
@@ -69,6 +70,7 @@ ApplicationWindow {
             else if (applicationStartupPage === "library") showLibrary("", "library")
             else if (applicationStartupPage === "notes") showNotes()
             else if (applicationStartupPage === "settings") showSettings()
+            else if (applicationStartupPage === "assistant") showAssistant()
             else if (applicationStartupPage === "reader" && applicationStartupFileId >= 0) openReader(applicationStartupFileId, ({}))
         } else if (!preferences.onboardingComplete) welcome.open()
     }
@@ -97,7 +99,7 @@ ApplicationWindow {
                 EllaButton { tokens: theme; text: "+  Add sources"; tone: "primary"; Layout.fillWidth: true; onClicked: importer.openChooser() }
                 Item { Layout.preferredHeight: 16 }
                 Repeater {
-                    model: [{key:"home",label:"Overview",icon:"⌂"},{key:"library",label:"Library",icon:"▤"},{key:"favorites",label:"Favorites",icon:"☆"},{key:"collections",label:"Collections",icon:"▱"},{key:"notes",label:"Notes",icon:"✎"},{key:"execution",label:"Execution lab",icon:"▷"}]
+                    model: [{key:"home",label:"Overview",icon:"⌂"},{key:"assistant",label:"Assistant",icon:"✦"},{key:"library",label:"Library",icon:"▤"},{key:"favorites",label:"Favorites",icon:"☆"},{key:"collections",label:"Collections",icon:"▱"},{key:"notes",label:"Notes",icon:"✎"},{key:"execution",label:"Execution lab",icon:"▷"}]
                     delegate: ItemDelegate {
                         required property var modelData
                         Layout.fillWidth: true; implicitHeight: 44
@@ -110,6 +112,7 @@ ApplicationWindow {
                         }
                         onClicked: {
                             if (modelData.key === "home") window.showHome()
+                            else if (modelData.key === "assistant") window.showAssistant()
                             else if (modelData.key === "notes") window.showNotes()
                             else if (modelData.key === "execution") window.showExecution()
                             else window.showLibrary("", modelData.key)
@@ -155,6 +158,7 @@ ApplicationWindow {
     Component { id: notesComponent; NotesPage { darkMode: preferences.darkMode; onOpenSource: function(id) { window.openReader(id) } onNotify: function(message) { window.notify(message) } } }
     Component { id: settingsComponent; SettingsPage { darkMode: preferences.darkMode; reducedMotion: preferences.reducedMotion; onDarkModeRequested: function(value) { preferences.darkMode = value } onReducedMotionRequested: function(value) { preferences.reducedMotion = value } onAddSources: importer.openChooser(); onNotify: function(message) { window.notify(message) } } }
     Component { id: executionComponent; ExecutionPage { darkMode: preferences.darkMode } }
+    Component { id: assistantComponent; AssistantPage { darkMode: preferences.darkMode; onOpenSource: function(fileId, anchor) { window.openReader(fileId, anchor) } onOpenSettings: window.showSettings() } }
 
     ImportDialog { id: importer; darkMode: preferences.darkMode; onImportStarted: { preferences.onboardingComplete = true; activity.open() } }
     ActivityDrawer { id: activity; darkMode: preferences.darkMode; width: Math.min(440, window.width * 0.6); height: window.height; edge: Qt.RightEdge }

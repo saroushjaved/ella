@@ -107,6 +107,7 @@ qt_add_qml_module(appSecondBrain
         src/ui/HomePage.qml
         src/ui/MediaPreviewPanel.qml
         src/ui/ExecutionPage.qml
+        src/ui/AssistantPage.qml
     RESOURCES
         src/ui/assets/ASSET_MANIFEST.md
         packaging/assets/ella_icon.ico

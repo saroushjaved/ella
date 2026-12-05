@@ -10,6 +10,7 @@ Page {
     property var storage: ({})
     property var watched: []
     property var engineConfig: ({})
+    property var assistantConfig: ({})
     signal darkModeRequested(bool value)
     signal reducedMotionRequested(bool value)
     signal addSources()
@@ -22,6 +23,7 @@ Page {
         watched = libraryService.watchedFolders()
         componentManager.refresh()
         engineConfig = executionService.configuration
+        assistantConfig = assistantService.configuration
     }
     function bytes(value) {
         const amount = Number(value || 0)
@@ -41,6 +43,7 @@ Page {
     Connections { target: componentManager; function onStateChanged() { if (componentManager.lastError) root.notify(componentManager.lastError) } }
     Connections { target: semanticSearchService; function onIndexFinished(ok, message) { root.notify(ok ? message : (message || "Could not build the semantic index.")); root.refresh() } }
     Connections { target: executionService; function onConfigurationChanged() { root.engineConfig = executionService.configuration } }
+    Connections { target: assistantService; function onConfigurationChanged() { root.assistantConfig = assistantService.configuration } }
 
     FolderDialog { id: stateRootDialog; title: "Choose existing LocalForge state folder"; onAccepted: stateRootField.text = selectedFolder }
     FolderDialog { id: assetsRootDialog; title: "Choose LocalForge assets folder"; onAccepted: assetsRootField.text = selectedFolder }
@@ -146,6 +149,35 @@ Page {
                 }
                 ProgressBar { visible: workspaceService.busy; indeterminate: true; Layout.fillWidth: true }
                 Label { visible: workspaceService.busy; text: workspaceService.status; color: theme.textSecondary }
+            }
+
+            SettingsCard {
+                title: "Assistant provider"
+                Label { text: "Inference is off until you explicitly choose a provider. Local endpoints must be loopback-only; cloud uses the fixed Responses destination and stores the key with Windows credential protection."; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.textSecondary }
+                Label { text: "Current mode: " + String(root.assistantConfig.mode || "simulation") + (root.assistantConfig.model ? " · " + root.assistantConfig.model : ""); Layout.fillWidth: true; elide: Text.ElideRight; color: theme.textPrimary; font.bold: true }
+                TabBar { id: assistantMode; Layout.fillWidth: true
+                    TabButton { text: "Local model" }
+                    TabButton { text: "Cloud" }
+                }
+                StackLayout { Layout.fillWidth: true; currentIndex: assistantMode.currentIndex
+                    ColumnLayout { spacing: 10
+                        Label { text: "Connect to an OpenAI-compatible server running on this computer. ELLA sends only bounded retrieved excerpts and approved memories."; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.textSecondary; font.pixelSize: 12 }
+                        EllaTextField { id: localAssistantUrl; tokens: theme; Layout.fillWidth: true; text: root.assistantConfig.mode === "local" ? String(root.assistantConfig.baseUrl || "") : "http://127.0.0.1:8080/v1"; placeholderText: "Loopback base URL" }
+                        EllaTextField { id: localAssistantModel; tokens: theme; Layout.fillWidth: true; text: root.assistantConfig.mode === "local" ? String(root.assistantConfig.model || "") : "Qwen3.5-9B-Q4_K_M"; placeholderText: "Exact model identity" }
+                        EllaButton { tokens: theme; text: "Save local provider"; tone: "primary"; onClicked: root.notify(assistantService.configureLocal(localAssistantUrl.text, localAssistantModel.text) ? "Local assistant provider saved." : assistantService.statusMessage) }
+                    }
+                    ColumnLayout { spacing: 10
+                        Label { text: "Cloud is optional and never selected as a fallback. Entering a new key replaces the protected credential already stored on this Windows account."; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.textSecondary; font.pixelSize: 12 }
+                        EllaTextField { id: cloudAssistantModel; tokens: theme; Layout.fillWidth: true; text: root.assistantConfig.mode === "cloud" ? String(root.assistantConfig.model || "") : ""; placeholderText: "Cloud model identity" }
+                        EllaTextField { id: cloudAssistantKey; tokens: theme; Layout.fillWidth: true; echoMode: TextInput.Password; placeholderText: root.assistantConfig.cloudCredentialStored ? "Protected credential stored — enter to replace" : "API key" }
+                        EllaButton { tokens: theme; text: root.assistantConfig.cloudCredentialStored ? "Replace cloud credential" : "Save cloud provider"; tone: "primary"; onClicked: { const ok = assistantService.configureCloud(cloudAssistantModel.text, cloudAssistantKey.text); if (ok) cloudAssistantKey.clear(); root.notify(ok ? "Cloud assistant provider saved." : assistantService.statusMessage) } }
+                    }
+                }
+                Flow { Layout.fillWidth: true; spacing: 8
+                    EllaButton { tokens: theme; text: "Reconnect configured provider"; enabled: !assistantService.simulationMode; onClicked: assistantService.reconnect() }
+                    EllaButton { tokens: theme; text: "Disable inference"; onClicked: { assistantService.useSimulation(); root.notify("Assistant inference disabled.") } }
+                }
+                Label { text: assistantService.connectionState + " · " + assistantService.statusMessage; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: assistantService.available && !assistantService.simulationMode ? theme.accent : theme.textMuted; font.pixelSize: 11 }
             }
 
             SettingsCard {
