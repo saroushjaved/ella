@@ -29,7 +29,18 @@ No inference, paid call, VM operation, generated-code execution, benchmark contr
 
 ## Next step
 
-Add deterministic grounded retrieval and citation assembly in the desktop, then persist validated conversations before exposing the dedicated Assistant page.
+Expose the grounded conversation coordinator through a dedicated Assistant page with conversation history, source navigation, cancellation, provider setup guidance, and accessible empty/error states.
+
+## Grounded retrieval and conversation persistence — 2026-12-06
+
+- Added deterministic desktop-owned FTS5 passage retrieval with bounded excerpts, stable ordering, source titles, passage ordinals, and SHA-256 evidence hashes.
+- Added transactional conversation turns: the user message and pending assistant message are durable before provider dispatch; success, failure, and cancellation reach a terminal stored state.
+- Citation commits re-read the indexed passage and reject unknown, duplicate, removed, or changed evidence atomically before saving an answer.
+- Added the coordinator used by QML, while keeping product simulation disabled and real-provider selection explicit.
+- Focused repository/lifecycle suites: 2/2 passed in 3.95 seconds.
+- Offline retrieval-to-protocol-to-persistence integration: passed in 0.43 seconds.
+- Full desktop regression: 6/6 CTest suites passed in 22.09 seconds.
+- Full selected Python integration regression: 176 passed in 30.71 seconds.
 
 ## Explicit assistant providers — 2026-12-04
 

@@ -33,6 +33,10 @@ add_library(ellaCore STATIC
     src/core/WorkspaceService.h
     src/assistant/AssistantService.cpp
     src/assistant/AssistantService.h
+    src/assistant/AssistantRepository.cpp
+    src/assistant/AssistantRepository.h
+    src/assistant/AssistantCoordinator.cpp
+    src/assistant/AssistantCoordinator.h
     src/execution/ExecutionService.cpp
     src/execution/ExecutionService.h
     src/database/DatabaseManager.cpp
@@ -155,6 +159,18 @@ if(BUILD_TESTING)
     add_test(NAME ella_assistant_service_tests COMMAND ellaAssistantServiceTests)
     set_tests_properties(ella_assistant_service_tests PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;ELLA_ASSISTANT_PYTHON=${CMAKE_SOURCE_DIR}/engine/.venv/Scripts/python.exe"
+        TIMEOUT 30)
+    add_executable(ellaAssistantRepositoryTests tests/AssistantRepositoryTests.cpp)
+    target_link_libraries(ellaAssistantRepositoryTests PRIVATE ellaCore Qt6::Test)
+    add_test(NAME ella_assistant_repository_tests COMMAND ellaAssistantRepositoryTests)
+    set_tests_properties(ella_assistant_repository_tests PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        TIMEOUT 30)
+    add_executable(ellaAssistantCoordinatorTests tests/AssistantCoordinatorTests.cpp)
+    target_link_libraries(ellaAssistantCoordinatorTests PRIVATE ellaCore Qt6::Test)
+    add_test(NAME ella_assistant_coordinator_tests COMMAND ellaAssistantCoordinatorTests)
+    set_tests_properties(ella_assistant_coordinator_tests PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;ELLA_ASSISTANT_MODE=simulation;ELLA_ASSISTANT_PYTHON=${CMAKE_SOURCE_DIR}/engine/.venv/Scripts/python.exe"
         TIMEOUT 30)
 endif()
 if(BUILD_TESTING AND ELLA_BUILD_SCALE_BENCHMARKS)

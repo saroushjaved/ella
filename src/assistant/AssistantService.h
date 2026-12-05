@@ -16,6 +16,8 @@ class AssistantService final : public QObject {
     Q_PROPERTY(QVariantList citations READ citations NOTIFY answerChanged)
     Q_PROPERTY(bool available READ available NOTIFY connectionStateChanged)
     Q_PROPERTY(bool active READ active NOTIFY requestStateChanged)
+    Q_PROPERTY(QString responseProvider READ responseProvider NOTIFY answerChanged)
+    Q_PROPERTY(QString responseModel READ responseModel NOTIFY answerChanged)
     Q_PROPERTY(bool simulationMode READ simulationMode NOTIFY configurationChanged)
     Q_PROPERTY(QVariantMap configuration READ configuration NOTIFY configurationChanged)
 public:
@@ -28,6 +30,8 @@ public:
     QVariantList citations() const { return m_citations; }
     bool available() const { return m_connection=="available"; }
     bool active() const { return m_state=="running" || m_state=="cancelling"; }
+    QString responseProvider() const { return m_responseProvider; }
+    QString responseModel() const { return m_responseModel; }
     bool simulationMode() const { return m_mode=="simulation"; }
     QVariantMap configuration() const;
     Q_INVOKABLE bool sendPrompt(const QString& prompt,const QVariantList& contexts={},const QVariantList& memories={},const QString& simulationScenario="success");
@@ -60,4 +64,5 @@ private:
     int m_lastSequence=0;
     quint64 m_counter=0;
     QString m_mode="simulation",m_baseUrl="http://127.0.0.1:8080/v1",m_model="Qwen3.5-9B-Q4_K_M",m_cloudKeyEncrypted;
+    QString m_responseProvider,m_responseModel;
 };

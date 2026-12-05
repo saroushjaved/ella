@@ -26,6 +26,7 @@
 #include "components/ComponentManager.h"
 #include "database/DatabaseManager.h"
 #include "assistant/AssistantService.h"
+#include "assistant/AssistantCoordinator.h"
 #include "models/FileListModel.h"
 #include "notes/NoteManager.h"
 #include "notes/RichTextFormatter.h"
@@ -171,6 +172,7 @@ int main(int argc, char *argv[])
     ComponentManager componentManager;
     WorkspaceService workspaceService;
     AssistantService assistantService;
+    AssistantCoordinator assistantCoordinator(&assistantService);
     ExecutionService executionService;
     FileListModel fileListModel;
     NoteManager noteManager;
@@ -226,6 +228,7 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty("fileListModel", &fileListModel);
     engine.rootContext()->setContextProperty("workspaceService", &workspaceService);
     engine.rootContext()->setContextProperty("assistantService", &assistantService);
+    engine.rootContext()->setContextProperty("assistantCoordinator", &assistantCoordinator);
     engine.rootContext()->setContextProperty("executionService", &executionService);
     engine.rootContext()->setContextProperty("libraryService", &libraryService);
     engine.rootContext()->setContextProperty("componentManager", &componentManager);
