@@ -14,6 +14,8 @@ class AssistantCoordinator final : public QObject
     Q_PROPERTY(QVariantList messages READ messages NOTIFY conversationChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(bool active READ active NOTIFY statusChanged)
+    Q_PROPERTY(QVariantList memorySuggestions READ memorySuggestions NOTIFY memoryChanged)
+    Q_PROPERTY(QVariantList memories READ memories NOTIFY memoryChanged)
 public:
     explicit AssistantCoordinator(AssistantService* service, QObject* parent=nullptr, bool allowSimulationForTests=false);
     QString currentConversationId() const { return m_conversationId; }
@@ -21,14 +23,21 @@ public:
     QVariantList messages() const { return m_repository.messages(m_conversationId); }
     QString status() const { return m_status; }
     bool active() const { return !m_assistantMessageId.isEmpty(); }
+    QVariantList memorySuggestions() const { return m_repository.memorySuggestions(); }
+    QVariantList memories() const { return m_repository.memories(); }
     Q_INVOKABLE bool ask(const QString& prompt);
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void openConversation(const QString& conversationId);
     Q_INVOKABLE void newConversation();
+    Q_INVOKABLE bool suggestMemory(const QString& messageId,const QString& text,const QString& category,const QString& rationale);
+    Q_INVOKABLE bool reviewMemorySuggestion(const QString& suggestionId,bool approve);
+    Q_INVOKABLE bool updateMemory(const QString& memoryId,const QString& text,const QString& category);
+    Q_INVOKABLE bool deleteMemory(const QString& memoryId);
 signals:
     void conversationChanged();
     void conversationsChanged();
     void statusChanged();
+    void memoryChanged();
 private slots:
     void assistantStateChanged();
 private:

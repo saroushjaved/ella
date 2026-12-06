@@ -7,6 +7,7 @@ Item {
     required property bool darkMode
     signal openSource(int fileId, var anchor)
     signal openSettings()
+    property string suggestionMessageId: ""
     EllaTokens { id: theme; darkMode: root.darkMode }
 
     function citationAnchor(citation) {
@@ -17,6 +18,7 @@ Item {
         if (!question) return
         if (assistantCoordinator.ask(question)) composer.clear()
     }
+    function proposeMemory(messageId) { suggestionMessageId = messageId; suggestionText.clear(); suggestionRationale.clear(); suggestionDialog.open(); suggestionText.forceActiveFocus() }
 
     RowLayout {
         anchors.fill: parent; anchors.margins: 24; spacing: 18
@@ -64,7 +66,8 @@ Item {
                     Label { text: "Assistant"; color: theme.textPrimary; font.pixelSize: 30; font.bold: true }
                     Label { Layout.fillWidth: true; Layout.minimumWidth: 0; text: "Answers grounded in passages from your indexed library."; color: theme.textSecondary; font.pixelSize: 13; elide: Text.ElideRight }
                 }
-                Rectangle { Layout.maximumWidth: 280; Layout.preferredWidth: Math.min(280, providerLabel.implicitWidth + 22); radius: 12; color: assistantService.available && !assistantService.simulationMode ? theme.accentSoft : theme.warningBg; border.color: assistantService.available && !assistantService.simulationMode ? theme.accentBorder : theme.warningBorder; implicitHeight: 32
+                EllaButton { tokens: theme; text: "Memory"; Accessible.description: "Review assistant memory"; onClicked: memoryDialog.open() }
+                Rectangle { Layout.maximumWidth: 240; Layout.preferredWidth: Math.min(240, providerLabel.implicitWidth + 22); radius: 12; color: assistantService.available && !assistantService.simulationMode ? theme.accentSoft : theme.warningBg; border.color: assistantService.available && !assistantService.simulationMode ? theme.accentBorder : theme.warningBorder; implicitHeight: 32
                     Label { id: providerLabel; anchors.fill: parent; anchors.margins: 8; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; text: assistantService.simulationMode ? "Provider setup needed" : (assistantService.configuration.mode + " · " + assistantService.configuration.model); color: assistantService.available && !assistantService.simulationMode ? theme.accent : theme.warningText; font.pixelSize: 12; font.bold: true }
                 }
             }
@@ -112,6 +115,7 @@ Item {
                                             delegate: EllaButton { required property var modelData; tokens: theme; text: "Source " + (modelData.ordinal + 1) + " · " + modelData.title; Accessible.description: "Open cited source"; onClicked: root.openSource(Number(modelData.fileId), root.citationAnchor(modelData)) }
                                         }
                                     }
+                                    EllaButton { visible: modelData.role === "assistant" && modelData.status === "completed"; tokens: theme; text: "Suggest memory…"; Accessible.description: "Write a reviewable memory suggestion from this answer"; onClicked: root.proposeMemory(modelData.id) }
                                     Label { visible: modelData.errorCode; text: "Reason: " + modelData.errorCode; color: theme.dangerText; font.pixelSize: 11 }
                                 }
                             }
@@ -137,6 +141,61 @@ Item {
                         Label { Layout.fillWidth: true; Layout.minimumWidth: 0; text: "Ctrl+Enter to send · answers require indexed evidence"; color: theme.textMuted; font.pixelSize: 11; elide: Text.ElideRight }
                         EllaButton { tokens: theme; text: "Cancel"; visible: assistantCoordinator.active; tone: "danger"; onClicked: assistantCoordinator.cancel() }
                         EllaButton { tokens: theme; text: "Ask ELLA"; tone: "primary"; enabled: composer.text.trim().length > 0 && !assistantCoordinator.active && assistantService.available && !assistantService.simulationMode; onClicked: root.submit() }
+                    }
+                }
+            }
+        }
+    }
+
+    Dialog {
+        id: suggestionDialog; modal: true; anchors.centerIn: Overlay.overlay; width: Math.min(560, root.width - 80); title: "Suggest a memory"
+        standardButtons: Dialog.NoButton
+        background: Rectangle { radius: 16; color: theme.panel; border.color: theme.border }
+        contentItem: ColumnLayout {
+            spacing: 12
+            Label { Layout.fillWidth: true; text: "Write what ELLA should remember. Nothing is stored as approved memory until you review and approve it."; color: theme.textSecondary; wrapMode: Text.WordWrap }
+            ComboBox { id: suggestionCategory; Layout.fillWidth: true; model: ["preference", "profile", "context"]; Accessible.name: "Memory category" }
+            TextArea { id: suggestionText; Layout.fillWidth: true; implicitHeight: 100; placeholderText: "Memory text (required)"; color: theme.textPrimary; wrapMode: TextEdit.Wrap; Accessible.name: "Proposed memory"; background: Rectangle { color: theme.panelMuted; radius: 8; border.color: suggestionText.activeFocus ? theme.accent : theme.border } }
+            EllaTextField { id: suggestionRationale; tokens: theme; Layout.fillWidth: true; placeholderText: "Why this may be useful (optional)" }
+            RowLayout { Layout.alignment: Qt.AlignRight
+                EllaButton { tokens: theme; text: "Cancel"; onClicked: suggestionDialog.close() }
+                EllaButton { tokens: theme; text: "Save for review"; tone: "primary"; enabled: suggestionText.text.trim().length > 0; onClicked: { if (assistantCoordinator.suggestMemory(root.suggestionMessageId, suggestionText.text, suggestionCategory.currentText, suggestionRationale.text)) suggestionDialog.close() } }
+            }
+        }
+    }
+    Dialog {
+        id: memoryDialog; modal: true; anchors.centerIn: Overlay.overlay; width: Math.min(760, root.width - 80); height: Math.min(680, root.height - 80); title: "Assistant memory"; standardButtons: Dialog.Close
+        background: Rectangle { radius: 16; color: theme.panel; border.color: theme.border }
+        contentItem: ScrollView { contentWidth: availableWidth
+            ColumnLayout { width: parent.width; spacing: 14
+                Label { text: "Pending suggestions"; color: theme.textPrimary; font.pixelSize: 18; font.bold: true }
+                Label { visible: assistantCoordinator.memorySuggestions.filter(function(item) { return item.status === "pending" }).length === 0; text: "No suggestions are waiting for review."; color: theme.textMuted }
+                Repeater { model: assistantCoordinator.memorySuggestions
+                    delegate: Rectangle { required property var modelData; visible: modelData.status === "pending"; Layout.fillWidth: true; implicitHeight: visible ? suggestionReview.implicitHeight + 22 : 0; radius: 10; color: theme.panelSoft; border.color: theme.border
+                        ColumnLayout { id: suggestionReview; anchors.fill: parent; anchors.margins: 11; spacing: 8
+                            Label { Layout.fillWidth: true; text: modelData.text; color: theme.textPrimary; wrapMode: Text.WordWrap }
+                            Label { Layout.fillWidth: true; text: modelData.category + (modelData.rationale ? " · " + modelData.rationale : ""); color: theme.textMuted; font.pixelSize: 11; wrapMode: Text.WordWrap }
+                            RowLayout { Layout.alignment: Qt.AlignRight
+                                EllaButton { tokens: theme; text: "Reject"; tone: "danger"; onClicked: assistantCoordinator.reviewMemorySuggestion(modelData.id, false) }
+                                EllaButton { tokens: theme; text: "Approve"; tone: "success"; onClicked: assistantCoordinator.reviewMemorySuggestion(modelData.id, true) }
+                            }
+                        }
+                    }
+                }
+                Rectangle { Layout.fillWidth: true; height: 1; color: theme.border }
+                Label { text: "Approved memories"; color: theme.textPrimary; font.pixelSize: 18; font.bold: true }
+                Label { visible: assistantCoordinator.memories.length === 0; text: "No approved memories. Only approved active memories are included in future questions."; color: theme.textMuted; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                Repeater { model: assistantCoordinator.memories
+                    delegate: Rectangle { required property var modelData; Layout.fillWidth: true; implicitHeight: memoryEdit.implicitHeight + 22; radius: 10; color: theme.panelSoft; border.color: theme.border
+                        ColumnLayout { id: memoryEdit; anchors.fill: parent; anchors.margins: 11; spacing: 8
+                            EllaTextField { id: memoryText; tokens: theme; Layout.fillWidth: true; text: modelData.text; placeholderText: "Memory text" }
+                            RowLayout { Layout.fillWidth: true
+                                ComboBox { id: memoryCategory; model: ["preference", "profile", "context"]; Component.onCompleted: currentIndex = Math.max(0, model.indexOf(modelData.category)) }
+                                Item { Layout.fillWidth: true }
+                                EllaButton { tokens: theme; text: "Delete"; tone: "danger"; onClicked: assistantCoordinator.deleteMemory(modelData.id) }
+                                EllaButton { tokens: theme; text: "Save"; onClicked: assistantCoordinator.updateMemory(modelData.id, memoryText.text, memoryCategory.currentText) }
+                            }
+                        }
                     }
                 }
             }

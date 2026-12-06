@@ -129,6 +129,41 @@ bool AssistantRepository::terminateTurn(const QString& assistantMessageId, const
     if(!query.exec()||query.numRowsAffected()!=1){setError(error,query.lastError().text().isEmpty()?QStringLiteral("The pending assistant turn is unavailable."):query.lastError().text());return false;}return true;
 }
 
+bool AssistantRepository::suggestMemory(const QString& messageId,const QString& text,const QString& category,const QString& rationale,QString* error) const
+{
+    if(error)error->clear();const QString clean=text.trimmed(),kind=category.trimmed();static const QRegularExpression categoryPattern(QStringLiteral("^[A-Za-z0-9_-]{1,64}$"));
+    if(clean.isEmpty()||clean.size()>1024||!categoryPattern.match(kind).hasMatch()||rationale.size()>1024){setError(error,QStringLiteral("The memory suggestion is outside its bounded format."));return false;}
+    QSqlQuery source(database());source.prepare(QStringLiteral("SELECT 1 FROM assistant_messages WHERE id=? AND role='assistant' AND status='completed'"));source.addBindValue(messageId);if(!source.exec()||!source.next()){setError(error,QStringLiteral("Only a completed assistant answer can provide suggestion provenance."));return false;}
+    QSqlQuery insert(database());insert.prepare(QStringLiteral("INSERT INTO memory_suggestions(id,message_id,proposed_text,category,rationale,status,created_at) VALUES(?,?,?,?,?,'pending',?)"));insert.addBindValue(newId(QStringLiteral("suggestion")));insert.addBindValue(messageId);insert.addBindValue(clean);insert.addBindValue(kind);insert.addBindValue(rationale.trimmed());insert.addBindValue(nowUtc());if(!insert.exec()){setError(error,insert.lastError().text());return false;}return true;
+}
+bool AssistantRepository::reviewMemorySuggestion(const QString& suggestionId,bool approve,QString* error) const
+{
+    if(error)error->clear();QSqlDatabase db=database();if(!db.transaction()){setError(error,db.lastError().text());return false;}QSqlQuery suggestion(db);suggestion.prepare(QStringLiteral("SELECT message_id,proposed_text,category FROM memory_suggestions WHERE id=? AND status='pending'"));suggestion.addBindValue(suggestionId);if(!suggestion.exec()||!suggestion.next()){db.rollback();setError(error,QStringLiteral("The pending memory suggestion is unavailable."));return false;}const QString timestamp=nowUtc();
+    QSqlQuery update(db);update.prepare(QStringLiteral("UPDATE memory_suggestions SET status=?,reviewed_at=? WHERE id=? AND status='pending'"));update.addBindValue(approve?QStringLiteral("approved"):QStringLiteral("rejected"));update.addBindValue(timestamp);update.addBindValue(suggestionId);if(!update.exec()||update.numRowsAffected()!=1){db.rollback();setError(error,update.lastError().text());return false;}
+    if(approve){QJsonObject provenance{{QStringLiteral("messageId"),suggestion.value(0).toString()},{QStringLiteral("suggestionId"),suggestionId}};QSqlQuery memory(db);memory.prepare(QStringLiteral("INSERT INTO assistant_memories(id,suggestion_id,memory_text,category,provenance_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?)"));memory.addBindValue(newId(QStringLiteral("memory")));memory.addBindValue(suggestionId);memory.addBindValue(suggestion.value(1));memory.addBindValue(suggestion.value(2));memory.addBindValue(QString::fromUtf8(QJsonDocument(provenance).toJson(QJsonDocument::Compact)));memory.addBindValue(timestamp);memory.addBindValue(timestamp);if(!memory.exec()){db.rollback();setError(error,memory.lastError().text());return false;}}
+    if(!db.commit()){db.rollback();setError(error,db.lastError().text());return false;}return true;
+}
+bool AssistantRepository::updateMemory(const QString& memoryId,const QString& text,const QString& category,QString* error) const
+{
+    if(error)error->clear();const QString clean=text.trimmed(),kind=category.trimmed();static const QRegularExpression categoryPattern(QStringLiteral("^[A-Za-z0-9_-]{1,64}$"));if(clean.isEmpty()||clean.size()>1024||!categoryPattern.match(kind).hasMatch()){setError(error,QStringLiteral("The memory is outside its bounded format."));return false;}QSqlQuery query(database());query.prepare(QStringLiteral("UPDATE assistant_memories SET memory_text=?,category=?,updated_at=? WHERE id=? AND deleted_at IS NULL"));query.addBindValue(clean);query.addBindValue(kind);query.addBindValue(nowUtc());query.addBindValue(memoryId);if(!query.exec()||query.numRowsAffected()!=1){setError(error,query.lastError().text().isEmpty()?QStringLiteral("The active memory is unavailable."):query.lastError().text());return false;}return true;
+}
+bool AssistantRepository::deleteMemory(const QString& memoryId,QString* error) const
+{
+    if(error)error->clear();QSqlQuery query(database());query.prepare(QStringLiteral("UPDATE assistant_memories SET deleted_at=?,updated_at=? WHERE id=? AND deleted_at IS NULL"));const QString timestamp=nowUtc();query.addBindValue(timestamp);query.addBindValue(timestamp);query.addBindValue(memoryId);if(!query.exec()||query.numRowsAffected()!=1){setError(error,query.lastError().text().isEmpty()?QStringLiteral("The active memory is unavailable."):query.lastError().text());return false;}return true;
+}
+QVariantList AssistantRepository::memorySuggestions() const
+{
+    QVariantList result;QSqlQuery query(database());if(!query.exec(QStringLiteral("SELECT id,message_id,proposed_text,category,rationale,status,created_at,reviewed_at FROM memory_suggestions ORDER BY created_at DESC,id DESC")))return result;while(query.next())result<<QVariantMap{{"id",query.value(0)},{"messageId",query.value(1)},{"text",query.value(2)},{"category",query.value(3)},{"rationale",query.value(4)},{"status",query.value(5)},{"createdAt",query.value(6)},{"reviewedAt",query.value(7)}};return result;
+}
+QVariantList AssistantRepository::memories() const
+{
+    QVariantList result;QSqlQuery query(database());if(!query.exec(QStringLiteral("SELECT id,memory_text,category,provenance_json,created_at,updated_at FROM assistant_memories WHERE deleted_at IS NULL ORDER BY updated_at DESC,id DESC")))return result;while(query.next())result<<QVariantMap{{"id",query.value(0)},{"text",query.value(1)},{"category",query.value(2)},{"provenanceJson",query.value(3)},{"createdAt",query.value(4)},{"updatedAt",query.value(5)}};return result;
+}
+QVariantList AssistantRepository::approvedMemories(int limit) const
+{
+    QVariantList result;QSqlQuery query(database());query.prepare(QStringLiteral("SELECT id,category,memory_text FROM assistant_memories WHERE deleted_at IS NULL ORDER BY updated_at DESC,id DESC LIMIT ?"));query.addBindValue(qBound(1,limit,10));if(!query.exec())return result;while(query.next())result<<QVariantMap{{"id",query.value(0)},{"category",query.value(1)},{"text",query.value(2)}};return result;
+}
+
 QVariantList AssistantRepository::conversations() const
 {
     QVariantList result;QSqlQuery query(database());if(!query.exec(QStringLiteral("SELECT id,title,provider_mode,status,created_at,updated_at FROM assistant_conversations ORDER BY updated_at DESC,id DESC")))return result;while(query.next())result<<QVariantMap{{"id",query.value(0)},{"title",query.value(1)},{"providerMode",query.value(2)},{"status",query.value(3)},{"createdAt",query.value(4)},{"updatedAt",query.value(5)}};return result;

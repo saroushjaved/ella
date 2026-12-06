@@ -16,12 +16,16 @@ bool AssistantCoordinator::ask(const QString& prompt)
     if(turn.isEmpty()){m_status=QStringLiteral("Could not save the assistant turn: %1").arg(error);emit statusChanged();return false;}
     m_conversationId=turn.value(QStringLiteral("conversationId")).toString();m_assistantMessageId=turn.value(QStringLiteral("assistantMessageId")).toString();
     emit conversationChanged();emit conversationsChanged();
-    if(!m_service->sendPrompt(prompt,m_contexts,{})){finishFailed(QStringLiteral("failed"),QStringLiteral("dispatch_failed"),QStringLiteral("The configured assistant could not accept the saved turn."));return false;}
+    if(!m_service->sendPrompt(prompt,m_contexts,m_repository.approvedMemories())){finishFailed(QStringLiteral("failed"),QStringLiteral("dispatch_failed"),QStringLiteral("The configured assistant could not accept the saved turn."));return false;}
     m_status=QStringLiteral("Answering from %1 indexed source passage(s)…").arg(m_contexts.size());emit statusChanged();return true;
 }
 void AssistantCoordinator::cancel(){if(active())m_service->cancel();}
 void AssistantCoordinator::openConversation(const QString& conversationId){if(active())return;for(const QVariant& raw:m_repository.conversations())if(raw.toMap().value(QStringLiteral("id")).toString()==conversationId){m_conversationId=conversationId;emit conversationChanged();return;}}
 void AssistantCoordinator::newConversation(){if(active())return;m_conversationId.clear();emit conversationChanged();}
+bool AssistantCoordinator::suggestMemory(const QString& messageId,const QString& text,const QString& category,const QString& rationale){QString error;const bool ok=m_repository.suggestMemory(messageId,text,category,rationale,&error);m_status=ok?QStringLiteral("Memory suggestion saved for review."):error;if(ok)emit memoryChanged();emit statusChanged();return ok;}
+bool AssistantCoordinator::reviewMemorySuggestion(const QString& suggestionId,bool approve){QString error;const bool ok=m_repository.reviewMemorySuggestion(suggestionId,approve,&error);m_status=ok?(approve?QStringLiteral("Memory approved."):QStringLiteral("Memory suggestion rejected.")):error;if(ok)emit memoryChanged();emit statusChanged();return ok;}
+bool AssistantCoordinator::updateMemory(const QString& memoryId,const QString& text,const QString& category){QString error;const bool ok=m_repository.updateMemory(memoryId,text,category,&error);m_status=ok?QStringLiteral("Memory updated."):error;if(ok)emit memoryChanged();emit statusChanged();return ok;}
+bool AssistantCoordinator::deleteMemory(const QString& memoryId){QString error;const bool ok=m_repository.deleteMemory(memoryId,&error);m_status=ok?QStringLiteral("Memory deleted."):error;if(ok)emit memoryChanged();emit statusChanged();return ok;}
 void AssistantCoordinator::finishFailed(const QString& status,const QString& code,const QString& message)
 {
     QString error;m_repository.terminateTurn(m_assistantMessageId,status,m_service->answerText(),code,&error);m_assistantMessageId.clear();m_contexts.clear();m_status=error.isEmpty()?message:QStringLiteral("%1 Persistence error: %2").arg(message,error);emit conversationChanged();emit conversationsChanged();emit statusChanged();

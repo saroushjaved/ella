@@ -29,7 +29,16 @@ No inference, paid call, VM operation, generated-code execution, benchmark contr
 
 ## Next step
 
-Add reviewable memory suggestions, approved-memory retrieval, and user controls without allowing model output to write memory directly.
+Add deterministic intent routing and guarded execution-draft handoff into the existing version-bound Execution page.
+
+## Reviewable assistant memory — 2026-12-06
+
+- Added user-authored memory suggestions tied to completed assistant answers; suggestions remain excluded from prompt context until separately approved.
+- Approval/rejection is transactional. Approved memories are bounded, editable, soft-deletable, provenance-linked, and the newest ten active records are supplied to later assistant requests.
+- Added Assistant-page controls to write a suggestion, review pending items, and edit or delete approved memories.
+- The provider protocol has no memory-write result, and the model-facing process has no repository access, so output cannot promote itself into durable memory.
+- Focused repository/coordinator suites: 2/2 passed in 0.57 seconds.
+- Full desktop regression: 6/6 CTest suites passed in 22.53 seconds.
 
 ## Dedicated Assistant experience — 2026-12-06
 

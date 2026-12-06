@@ -22,6 +22,15 @@ public:
                        QString* error = nullptr) const;
     QVariantList conversations() const;
     QVariantList messages(const QString& conversationId) const;
+    QVariantList memorySuggestions() const;
+    QVariantList memories() const;
+    QVariantList approvedMemories(int limit = 10) const;
+    bool suggestMemory(const QString& messageId, const QString& text, const QString& category,
+                       const QString& rationale, QString* error = nullptr) const;
+    bool reviewMemorySuggestion(const QString& suggestionId, bool approve, QString* error = nullptr) const;
+    bool updateMemory(const QString& memoryId, const QString& text, const QString& category,
+                      QString* error = nullptr) const;
+    bool deleteMemory(const QString& memoryId, QString* error = nullptr) const;
 
 private:
     QSqlDatabase database() const;
