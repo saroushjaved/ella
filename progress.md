@@ -29,7 +29,15 @@ No inference, paid call, VM operation, generated-code execution, benchmark contr
 
 ## Next step
 
-Add user-visible assistant activity/history and provenance, startup recovery for non-terminal turns, and final Core Assistant acceptance/documentation.
+Core Assistant v1 implementation is complete. Keep real-provider qualification, cross-platform packaging, voice, external tools, and proactive workflows in their separately authorized roadmap scopes.
+
+## Core Assistant recovery and acceptance — 2026-12-06
+
+- Added startup recovery that atomically converts orphaned pending/streaming messages to `interrupted` with `app_restart`, preserving conversation history instead of retrying inference.
+- Added user-visible assistant activity containing only safe state names, identifiers, provider mode, citation counts, and error codes. Prompts, excerpts, memory text, credentials, and raw answers are excluded and covered by a redaction test.
+- Conversation messages, source/hash citations, memory provenance, and execution-draft provenance remain durable across backup/restore and are available for user inspection.
+- Final combined acceptance: 6/6 desktop CTest suites passed in 22.68 seconds; 176 selected Python integration tests passed in 35.76 seconds.
+- No inference, network provider request, paid call, VM operation, LocalForge run, generated-code execution, push, or deployment was performed during implementation or validation.
 
 ## Deterministic execution-draft handoff — 2026-12-06
 

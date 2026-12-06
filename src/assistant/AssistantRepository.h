@@ -35,6 +35,8 @@ public:
     bool createExecutionDraft(const QString& messageId, const QString& objective,
                               const QString& rationale, QString* error = nullptr) const;
     QVariantMap handoffExecutionDraft(const QString& draftId, QString* error = nullptr) const;
+    QVariantList activity(int limit = 100) const;
+    int recoverIncompleteTurns(QString* error = nullptr) const;
 
 private:
     QSqlDatabase database() const;
@@ -42,5 +44,7 @@ private:
     static QString newId(const QString& prefix);
     static QString excerptHash(const QString& text);
     static void setError(QString* target, const QString& value);
+    static bool recordActivity(QSqlDatabase db,const QString& kind,const QString& conversationId,
+                               const QString& entityId,const QVariantMap& safeMetadata,QString* error);
     QString m_connectionName;
 };

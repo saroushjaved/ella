@@ -81,6 +81,7 @@ Item {
                     Label { text: "Assistant"; color: theme.textPrimary; font.pixelSize: 30; font.bold: true }
                     Label { Layout.fillWidth: true; Layout.minimumWidth: 0; text: "Answers grounded in passages from your indexed library."; color: theme.textSecondary; font.pixelSize: 13; elide: Text.ElideRight }
                 }
+                EllaButton { tokens: theme; text: "Activity"; Accessible.description: "Review redacted assistant activity"; onClicked: activityDialog.open() }
                 EllaButton { tokens: theme; text: "Memory"; Accessible.description: "Review assistant memory"; onClicked: memoryDialog.open() }
                 Rectangle { Layout.maximumWidth: 240; Layout.preferredWidth: Math.min(240, providerLabel.implicitWidth + 22); radius: 12; color: assistantService.available && !assistantService.simulationMode ? theme.accentSoft : theme.warningBg; border.color: assistantService.available && !assistantService.simulationMode ? theme.accentBorder : theme.warningBorder; implicitHeight: 32
                     Label { id: providerLabel; anchors.fill: parent; anchors.margins: 8; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; text: assistantService.simulationMode ? "Provider setup needed" : (assistantService.configuration.mode + " · " + assistantService.configuration.model); color: assistantService.available && !assistantService.simulationMode ? theme.accent : theme.warningText; font.pixelSize: 12; font.bold: true }
@@ -163,6 +164,24 @@ Item {
         }
     }
 
+    Dialog {
+        id: activityDialog; modal: true; anchors.centerIn: Overlay.overlay; width: Math.min(680, root.width - 80); height: Math.min(620, root.height - 80); title: "Assistant activity"; standardButtons: Dialog.Close
+        background: Rectangle { radius: 16; color: theme.panel; border.color: theme.border }
+        contentItem: ScrollView { contentWidth: availableWidth
+            ColumnLayout { width: parent.width; spacing: 8
+                Label { Layout.fillWidth: true; text: "This history contains state and safe identifiers only. Questions, excerpts, memories, credentials, and answer text are excluded."; color: theme.textSecondary; wrapMode: Text.WordWrap }
+                Label { visible: assistantCoordinator.activity.length === 0; text: "No assistant activity yet."; color: theme.textMuted }
+                Repeater { model: assistantCoordinator.activity
+                    delegate: Rectangle { required property var modelData; Layout.fillWidth: true; implicitHeight: activityRow.implicitHeight + 20; radius: 9; color: theme.panelSoft; border.color: theme.border
+                        RowLayout { id: activityRow; anchors.fill: parent; anchors.margins: 10; spacing: 12
+                            Label { text: modelData.kind.replace(/_/g," "); color: theme.textPrimary; font.bold: true; Layout.fillWidth: true }
+                            Label { text: String(modelData.createdAt).replace("T"," ").slice(0,19); color: theme.textMuted; font.pixelSize: 11 }
+                        }
+                    }
+                }
+            }
+        }
+    }
     Dialog {
         id: suggestionDialog; modal: true; anchors.centerIn: Overlay.overlay; width: Math.min(560, root.width - 80); title: "Suggest a memory"
         standardButtons: Dialog.NoButton

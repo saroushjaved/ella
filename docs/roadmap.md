@@ -28,7 +28,7 @@
 - [x] Add deterministic grounded retrieval, validated citations, and the dedicated Assistant page.
 - [x] Add reviewable memory suggestions, approved-memory retrieval, and user controls.
 - [x] Add deterministic intent routing and guarded execution-draft handoff.
-- Add user-visible task history, provenance, and recoverable state.
+- [x] Add user-visible task history, provenance, and recoverable state.
 - [x] Design memory promotion/retention separately from raw library indexing and engine logs.
 
 ## 4. Voice, additional tools, and proactive workflows

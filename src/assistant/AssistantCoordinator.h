@@ -17,6 +17,7 @@ class AssistantCoordinator final : public QObject
     Q_PROPERTY(QVariantList memorySuggestions READ memorySuggestions NOTIFY memoryChanged)
     Q_PROPERTY(QVariantList memories READ memories NOTIFY memoryChanged)
     Q_PROPERTY(QVariantList executionDrafts READ executionDrafts NOTIFY draftsChanged)
+    Q_PROPERTY(QVariantList activity READ activity NOTIFY activityChanged)
 public:
     explicit AssistantCoordinator(AssistantService* service, QObject* parent=nullptr, bool allowSimulationForTests=false);
     QString currentConversationId() const { return m_conversationId; }
@@ -27,6 +28,7 @@ public:
     QVariantList memorySuggestions() const { return m_repository.memorySuggestions(); }
     QVariantList memories() const { return m_repository.memories(); }
     QVariantList executionDrafts() const { return m_repository.executionDrafts(m_conversationId); }
+    QVariantList activity() const { return m_repository.activity(); }
     Q_INVOKABLE bool submit(const QString& text,const QString& intent);
     Q_INVOKABLE bool ask(const QString& prompt);
     Q_INVOKABLE void cancel();
@@ -43,6 +45,7 @@ signals:
     void statusChanged();
     void memoryChanged();
     void draftsChanged();
+    void activityChanged();
 private slots:
     void assistantStateChanged();
 private:

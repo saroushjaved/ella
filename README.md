@@ -5,7 +5,7 @@ ELLA is a private, local-first personal-assistant product for Windows. This repo
 - The existing C++/Qt/QML application indexes local folders, searches and previews sources, and creates source-linked Markdown knowledge.
 - `engine/` contains LocalForge, the deterministic Python execution engine with its existing CLI and MCP interfaces.
 
-The desktop now includes a simulation-only execution lab connected to a deterministic fake engine. It proves the local protocol and lifecycle without model calls, code execution, VM work, or project mutations.
+The desktop includes a guarded execution lab and a grounded conversational Assistant. The Assistant retrieves bounded passages from the local index, validates citations before persistence, keeps memory under explicit user approval, and can prepare—but never authorize—an execution draft.
 
 ## What works today
 
@@ -41,6 +41,10 @@ Pop-Location
 Run `build-dev\appSecondBrain.exe`; the historical executable name remains for upgrade compatibility. `uv run --offline localforge --help` and `uv run --offline python -m localforge.mcp.server --help` inspect engine entry points without starting work.
 
 To demonstrate the integration, keep `engine/.venv` synchronized, launch `build-dev\appSecondBrain.exe`, select **Execution lab**, choose a deterministic scenario, and run or cancel a simulation. The app owns the fake endpoint (`python -I -m localforge.integration.fake_engine`) and shuts it down with the desktop process.
+
+To use the Core Assistant, index at least one source, open **Settings → Assistant provider**, and explicitly choose either a loopback OpenAI-compatible local endpoint or the optional fixed-destination cloud provider. Then open **Assistant** and ask a question. Answers cite only retrieved passages; selecting a citation reopens its Reader location. **Memory** lets you write suggestions, approve or reject them separately, and edit or delete approved memories. The composer’s **Prepare execution draft** route creates a durable draft linked to a completed answer; **Review in Execution lab** transfers only its objective and still requires the normal fresh project snapshot and explicit confirmation.
+
+No provider is selected automatically. Local failure never falls back to cloud, cloud keys are Windows-protected and write-only in the UI, and simulation cannot be used from the product Assistant. The offline test endpoint remains available only to the assistant test target.
 
 To connect the panel to one existing LocalForge project and conductor, set the fixed configuration before launch:
 
