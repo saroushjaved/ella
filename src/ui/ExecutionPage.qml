@@ -4,6 +4,7 @@ import QtQuick.Layouts
 
 Item {
     required property bool darkMode
+    property var initialDraft: ({})
     EllaTokens { id: theme; darkMode: parent.darkMode }
     Component.onCompleted: if (!executionService.simulationMode && executionService.available) executionService.prepareRealRun()
     Connections {
@@ -20,7 +21,8 @@ Item {
                     Label { text: executionService.backendLabel + ": " + executionService.connectionState; color: executionService.available ? theme.accent : theme.textSecondary }
                     Label { visible: !executionService.simulationMode; text: executionService.projectSnapshot.projectId ? ("Project " + executionService.projectSnapshot.projectId + " · " + executionService.projectSnapshot.status + " · version " + executionService.projectSnapshot.version) : "Refresh project status before authorizing execution."; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.textPrimary }
                     EllaButton { visible: !executionService.simulationMode; tokens: theme; text: "Refresh project status"; enabled: executionService.available && !executionService.active; onClicked: executionService.prepareRealRun() }
-                    TextArea { id: task; Layout.fillWidth: true; placeholderText: executionService.simulationMode ? "Describe a simulated task…" : "Describe this authorized run for your local record…"; text: executionService.simulationMode ? "Prepare a deterministic project summary" : "Run the selected LocalForge project"; enabled: !executionService.active; wrapMode: TextEdit.Wrap; color: theme.textPrimary; background: Rectangle { color: theme.panelMuted; radius: 8; border.color: theme.border } }
+                    Label { visible: Boolean(root.initialDraft.id); Layout.fillWidth: true; text: "Assistant draft loaded for review. This did not authorize or start execution; refresh the project snapshot and confirm below."; color: theme.warningText; wrapMode: Text.WordWrap; font.bold: true }
+                    TextArea { id: task; Layout.fillWidth: true; placeholderText: executionService.simulationMode ? "Describe a simulated task…" : "Describe this authorized run for your local record…"; text: root.initialDraft.objective || (executionService.simulationMode ? "Prepare a deterministic project summary" : "Run the selected LocalForge project"); enabled: !executionService.active; wrapMode: TextEdit.Wrap; color: theme.textPrimary; background: Rectangle { color: theme.panelMuted; radius: 8; border.color: theme.border } }
                     ComboBox { id: scenario; visible: executionService.simulationMode; model: ["success","failure","cancellation","timeout","malformed","disconnect"]; enabled: !executionService.active }
                     CheckBox { id: confirmation; visible: !executionService.simulationMode; enabled: !executionService.active && Boolean(executionService.projectSnapshot.runAllowed); text: executionService.projectSnapshot.projectId ? ("I authorize project " + executionService.projectSnapshot.projectId + " at version " + executionService.projectSnapshot.version) : "Refresh status to enable authorization"; palette.text: theme.textPrimary }
                     RowLayout {

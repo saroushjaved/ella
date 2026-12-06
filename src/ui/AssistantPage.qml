@@ -7,6 +7,7 @@ Item {
     required property bool darkMode
     signal openSource(int fileId, var anchor)
     signal openSettings()
+    signal executionDraftRequested(var draft)
     property string suggestionMessageId: ""
     EllaTokens { id: theme; darkMode: root.darkMode }
 
@@ -16,7 +17,7 @@ Item {
     function submit() {
         const question = composer.text.trim()
         if (!question) return
-        if (assistantCoordinator.ask(question)) composer.clear()
+        if (assistantCoordinator.submit(question, intentPicker.currentValue)) composer.clear()
     }
     function proposeMemory(messageId) { suggestionMessageId = messageId; suggestionText.clear(); suggestionRationale.clear(); suggestionDialog.open(); suggestionText.forceActiveFocus() }
 
@@ -49,6 +50,20 @@ Item {
                                     Label { width: parent.width; text: modelData.providerMode + " · " + modelData.status; color: theme.textMuted; font.pixelSize: 11; elide: Text.ElideRight }
                                 }
                                 onClicked: assistantCoordinator.openConversation(modelData.id)
+                            }
+                        }
+                        Repeater {
+                            model: assistantCoordinator.executionDrafts
+                            delegate: Rectangle { required property var modelData; Layout.fillWidth: true; implicitHeight: draftColumn.implicitHeight + 24; radius: 12; color: theme.warningBg; border.color: theme.warningBorder
+                                ColumnLayout { id: draftColumn; anchors.fill: parent; anchors.margins: 12; spacing: 8
+                                    RowLayout { Layout.fillWidth: true
+                                        Label { text: "Execution draft"; color: theme.warningText; font.bold: true; Layout.fillWidth: true }
+                                        Label { text: modelData.status; color: theme.warningText; font.pixelSize: 11 }
+                                    }
+                                    Label { Layout.fillWidth: true; text: modelData.objective; color: theme.textPrimary; wrapMode: Text.WordWrap }
+                                    Label { Layout.fillWidth: true; text: "Draft only — opening the Execution lab does not authorize or start a run."; color: theme.warningText; font.pixelSize: 11; wrapMode: Text.WordWrap }
+                                    EllaButton { visible: modelData.status === "draft"; tokens: theme; text: "Review in Execution lab"; onClicked: { const draft=assistantCoordinator.handoffExecutionDraft(modelData.id); if (draft.id) root.executionDraftRequested(draft) } }
+                                }
                             }
                         }
                         Label { visible: assistantCoordinator.conversations.length === 0; Layout.fillWidth: true; text: "Your grounded conversations will appear here."; color: theme.textMuted; wrapMode: Text.WordWrap; topPadding: 12 }
@@ -136,11 +151,12 @@ Item {
                 tokens: theme; Layout.fillWidth: true; implicitHeight: composerColumn.implicitHeight + 24
                 ColumnLayout {
                     id: composerColumn; anchors.fill: parent; anchors.margins: 12; spacing: 10
-                    TextArea { id: composer; Layout.fillWidth: true; implicitHeight: 76; enabled: !assistantCoordinator.active && assistantService.available && !assistantService.simulationMode; placeholderText: "Ask a question about your indexed sources…"; wrapMode: TextEdit.Wrap; color: theme.textPrimary; placeholderTextColor: theme.textMuted; Accessible.name: "Assistant question"; background: Rectangle { radius: 9; color: theme.panelMuted; border.color: composer.activeFocus ? theme.accent : theme.border; border.width: composer.activeFocus ? 2 : 1 } Keys.onPressed: function(event) { if ((event.modifiers & Qt.ControlModifier) && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) { root.submit(); event.accepted = true } } }
+                    TextArea { id: composer; Layout.fillWidth: true; implicitHeight: 76; enabled: !assistantCoordinator.active && (intentPicker.currentValue === "execution" || (assistantService.available && !assistantService.simulationMode)); placeholderText: intentPicker.currentValue === "execution" ? "Describe the objective to prepare for separate execution review…" : "Ask a question about your indexed sources…"; wrapMode: TextEdit.Wrap; color: theme.textPrimary; placeholderTextColor: theme.textMuted; Accessible.name: intentPicker.currentValue === "execution" ? "Execution draft objective" : "Assistant question"; background: Rectangle { radius: 9; color: theme.panelMuted; border.color: composer.activeFocus ? theme.accent : theme.border; border.width: composer.activeFocus ? 2 : 1 } Keys.onPressed: function(event) { if ((event.modifiers & Qt.ControlModifier) && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) { root.submit(); event.accepted = true } } }
                     RowLayout { Layout.fillWidth: true; Layout.minimumWidth: 0
-                        Label { Layout.fillWidth: true; Layout.minimumWidth: 0; text: "Ctrl+Enter to send · answers require indexed evidence"; color: theme.textMuted; font.pixelSize: 11; elide: Text.ElideRight }
+                        ComboBox { id: intentPicker; textRole: "label"; valueRole: "value"; model: [{label:"Ask library",value:"assistant"},{label:"Prepare execution draft",value:"execution"}]; Accessible.name: "Assistant intent" }
+                        Label { Layout.fillWidth: true; Layout.minimumWidth: 0; text: intentPicker.currentValue === "execution" ? "Creates a draft only; separate confirmation remains required" : "Ctrl+Enter to send · answers require indexed evidence"; color: theme.textMuted; font.pixelSize: 11; elide: Text.ElideRight }
                         EllaButton { tokens: theme; text: "Cancel"; visible: assistantCoordinator.active; tone: "danger"; onClicked: assistantCoordinator.cancel() }
-                        EllaButton { tokens: theme; text: "Ask ELLA"; tone: "primary"; enabled: composer.text.trim().length > 0 && !assistantCoordinator.active && assistantService.available && !assistantService.simulationMode; onClicked: root.submit() }
+                        EllaButton { tokens: theme; text: intentPicker.currentValue === "execution" ? "Save draft" : "Ask ELLA"; tone: "primary"; enabled: composer.text.trim().length > 0 && !assistantCoordinator.active && (intentPicker.currentValue === "execution" || (assistantService.available && !assistantService.simulationMode)); onClicked: root.submit() }
                     }
                 }
             }

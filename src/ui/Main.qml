@@ -50,7 +50,7 @@ ApplicationWindow {
         stack.replace(notesComponent, {initialNoteId: fileId === undefined ? -1 : fileId})
     }
     function showSettings() { if (!leaveCurrentPage()) return; section = "settings"; stack.replace(settingsComponent) }
-    function showExecution() { if (!leaveCurrentPage()) return; section = "execution"; stack.replace(executionComponent) }
+    function showExecution(draft) { if (!leaveCurrentPage()) return; section = "execution"; stack.replace(executionComponent, {initialDraft: draft || ({})}) }
     function showAssistant() { if (!leaveCurrentPage()) return; section = "assistant"; stack.replace(assistantComponent) }
     function openReader(fileId, anchor) {
         const details = fileListModel.getDetailsById(fileId)
@@ -158,7 +158,7 @@ ApplicationWindow {
     Component { id: notesComponent; NotesPage { darkMode: preferences.darkMode; onOpenSource: function(id) { window.openReader(id) } onNotify: function(message) { window.notify(message) } } }
     Component { id: settingsComponent; SettingsPage { darkMode: preferences.darkMode; reducedMotion: preferences.reducedMotion; onDarkModeRequested: function(value) { preferences.darkMode = value } onReducedMotionRequested: function(value) { preferences.reducedMotion = value } onAddSources: importer.openChooser(); onNotify: function(message) { window.notify(message) } } }
     Component { id: executionComponent; ExecutionPage { darkMode: preferences.darkMode } }
-    Component { id: assistantComponent; AssistantPage { darkMode: preferences.darkMode; onOpenSource: function(fileId, anchor) { window.openReader(fileId, anchor) } onOpenSettings: window.showSettings() } }
+    Component { id: assistantComponent; AssistantPage { darkMode: preferences.darkMode; onOpenSource: function(fileId, anchor) { window.openReader(fileId, anchor) } onOpenSettings: window.showSettings(); onExecutionDraftRequested: function(draft) { window.showExecution(draft) } } }
 
     ImportDialog { id: importer; darkMode: preferences.darkMode; onImportStarted: { preferences.onboardingComplete = true; activity.open() } }
     ActivityDrawer { id: activity; darkMode: preferences.darkMode; width: Math.min(440, window.width * 0.6); height: window.height; edge: Qt.RightEdge }

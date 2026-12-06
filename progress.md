@@ -29,7 +29,15 @@ No inference, paid call, VM operation, generated-code execution, benchmark contr
 
 ## Next step
 
-Add deterministic intent routing and guarded execution-draft handoff into the existing version-bound Execution page.
+Add user-visible assistant activity/history and provenance, startup recovery for non-terminal turns, and final Core Assistant acceptance/documentation.
+
+## Deterministic execution-draft handoff — 2026-12-06
+
+- Added an explicit `assistant`/`execution` composer route; routing is a bounded user choice and never delegated to model output or inferred from untrusted text.
+- Execution intent requires a completed assistant answer for provenance and creates only a durable draft. It makes no provider call and cannot contain a command or confirmation.
+- A draft can be handed off once into the existing Execution page. The page labels it as untrusted draft input and still requires a fresh authenticated project/version snapshot plus explicit run confirmation.
+- Focused repository/coordinator suites passed, including no-extra-provider-turn and repeated-handoff rejection; coordinator suite passed in 0.78 seconds.
+- Full desktop regression: 6/6 CTest suites passed in 23.13 seconds.
 
 ## Reviewable assistant memory — 2026-12-06
 

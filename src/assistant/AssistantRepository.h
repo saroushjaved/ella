@@ -31,6 +31,10 @@ public:
     bool updateMemory(const QString& memoryId, const QString& text, const QString& category,
                       QString* error = nullptr) const;
     bool deleteMemory(const QString& memoryId, QString* error = nullptr) const;
+    QVariantList executionDrafts(const QString& conversationId) const;
+    bool createExecutionDraft(const QString& messageId, const QString& objective,
+                              const QString& rationale, QString* error = nullptr) const;
+    QVariantMap handoffExecutionDraft(const QString& draftId, QString* error = nullptr) const;
 
 private:
     QSqlDatabase database() const;

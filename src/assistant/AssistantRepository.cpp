@@ -163,6 +163,18 @@ QVariantList AssistantRepository::approvedMemories(int limit) const
 {
     QVariantList result;QSqlQuery query(database());query.prepare(QStringLiteral("SELECT id,category,memory_text FROM assistant_memories WHERE deleted_at IS NULL ORDER BY updated_at DESC,id DESC LIMIT ?"));query.addBindValue(qBound(1,limit,10));if(!query.exec())return result;while(query.next())result<<QVariantMap{{"id",query.value(0)},{"category",query.value(1)},{"text",query.value(2)}};return result;
 }
+bool AssistantRepository::createExecutionDraft(const QString& messageId,const QString& objective,const QString& rationale,QString* error) const
+{
+    if(error)error->clear();const QString clean=objective.trimmed();if(clean.isEmpty()||clean.size()>4096||rationale.size()>2048){setError(error,QStringLiteral("The execution draft is outside its bounded format."));return false;}QSqlQuery source(database());source.prepare(QStringLiteral("SELECT conversation_id FROM assistant_messages WHERE id=? AND role='assistant' AND status='completed'"));source.addBindValue(messageId);if(!source.exec()||!source.next()){setError(error,QStringLiteral("A completed assistant answer is required as draft provenance."));return false;}const QString timestamp=nowUtc();QSqlQuery insert(database());insert.prepare(QStringLiteral("INSERT INTO execution_drafts(id,conversation_id,message_id,objective,rationale,status,created_at,updated_at) VALUES(?,?,?,?,?,'draft',?,?)"));insert.addBindValue(newId(QStringLiteral("draft")));insert.addBindValue(source.value(0));insert.addBindValue(messageId);insert.addBindValue(clean);insert.addBindValue(rationale.trimmed());insert.addBindValue(timestamp);insert.addBindValue(timestamp);if(!insert.exec()){setError(error,insert.lastError().text());return false;}return true;
+}
+QVariantList AssistantRepository::executionDrafts(const QString& conversationId) const
+{
+    QVariantList result;QSqlQuery query(database());query.prepare(QStringLiteral("SELECT id,message_id,project_id,objective,rationale,status,created_at,updated_at FROM execution_drafts WHERE conversation_id=? ORDER BY created_at DESC,id DESC"));query.addBindValue(conversationId);if(!query.exec())return result;while(query.next())result<<QVariantMap{{"id",query.value(0)},{"messageId",query.value(1)},{"projectId",query.value(2)},{"objective",query.value(3)},{"rationale",query.value(4)},{"status",query.value(5)},{"createdAt",query.value(6)},{"updatedAt",query.value(7)}};return result;
+}
+QVariantMap AssistantRepository::handoffExecutionDraft(const QString& draftId,QString* error) const
+{
+    if(error)error->clear();QSqlDatabase db=database();if(!db.transaction()){setError(error,db.lastError().text());return {};}QSqlQuery draft(db);draft.prepare(QStringLiteral("SELECT id,conversation_id,message_id,objective,rationale FROM execution_drafts WHERE id=? AND status='draft'"));draft.addBindValue(draftId);if(!draft.exec()||!draft.next()){db.rollback();setError(error,QStringLiteral("The execution draft is unavailable or was already handed off."));return {};}QVariantMap result{{"id",draft.value(0)},{"conversationId",draft.value(1)},{"messageId",draft.value(2)},{"objective",draft.value(3)},{"rationale",draft.value(4)}};QSqlQuery update(db);update.prepare(QStringLiteral("UPDATE execution_drafts SET status='handed_off',updated_at=? WHERE id=? AND status='draft'"));update.addBindValue(nowUtc());update.addBindValue(draftId);if(!update.exec()||update.numRowsAffected()!=1||!db.commit()){db.rollback();setError(error,update.lastError().text());return {};}return result;
+}
 
 QVariantList AssistantRepository::conversations() const
 {
