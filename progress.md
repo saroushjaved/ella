@@ -178,3 +178,54 @@ No inference, paid call, VM operation, sandbox execution, generated code, benchm
 - Post-review catalog correlation/timeout hardening: focused desktop lifecycle test passed in 5.76 seconds.
 
 No inference, paid call, VM operation, generated-code execution, benchmark controller, or real project mutation was performed. M11/release acceptance remains open.
+
+## 2026-12-06 JARVIS turn persistence
+
+- Normalize null partial assistant content before terminal persistence.
+- Added regression coverage for failed and interrupted turns before response text, repository reopening, and repeated termination rejection.
+- Desktop check passed with the installed Qt toolchain: build succeeded, 6/6 CTest suites passed in 22.65 seconds.
+- Remaining JARVIS work packages are pending, beginning with request deadlines.
+
+## 2026-12-06 Assistant deadlines
+
+- Added separate handshake, first-response, stream-idle, overall, and cancellation deadlines. Expiry kills the stalled engine and late inactive responses are ignored.
+- Defaults: 15 seconds handshake, 120 seconds first response, 45 seconds idle, 300 seconds overall, 5 seconds cancellation. Simulation retains its 1.8-second first-response deadline.
+- Desktop build succeeded. Initial service timeout test exposed the simulation compatibility requirement. After correction and rebuild, all 3 Assistant suites passed in 4.71 seconds. Other 3 desktop suites passed in the preceding run.
+- Deadline configuration UI and dedicated real-provider deadline tests remain pending.
+
+## 2026-12-13 Hybrid delegation and timeout recovery
+
+- Built an offline planner, local worker and review loop with one correction, cancellation and citation validation. Live ChatGPT planner integration is pending permission. The signed-in catalog advertised gpt-6.3-astra. No live inference was run.
+- Added configurable deadlines and automatic engine recovery after a first-response or mid-answer stall. Both recovery tests successfully submitted a new prompt.
+- Desktop build succeeded and 6/6 CTest suites passed in 27.50 seconds. Engine integration tests passed 36/36, including nine hybrid cases. A usable local Qwen runtime has yet to be located or provisioned.
+
+## 2026-12-13 Signed-in Astra and managed Qwen
+
+- Installed and verified llama.cpp b13171 Vulkan and Qwen3.5-9B-Q4_K_M under the ignored tools/local-ai directory. scripts/setup-local-qwen.ps1 -VerifyOnly passed. Deployed Qt runtime dependencies beside build-dev/appSecondBrain.exe.
+- Enabled Hybrid in the Windows ELLA profile with the user's permission. The planner receives questions and the reviewer receives questions and drafts. Direct excerpts and memory records stay with the local worker. Drafts can contain derived private information. Local-only mode is available in Settings.
+- Live Qt tests used an isolated fictional Atlas meeting. The worker returned Tuesday with a validated source in both modes. An earlier CPU answer omitted its citation, so generation now requires supplied citation IDs for grounded turns.
+- With 24 of 33 layers on the RTX 5060, local-only took 10.625 seconds and Hybrid took 26.684 seconds including process startup. The Hybrid test verifies all three progress stages. CPU tests took 10.705 and 23.373 seconds. These are single synthetic runs. All 33 layers also loaded in a separate local check.
+- Full check passed with 6 desktop suites and 1295 engine tests passing, 8 skipped for environment prerequisites. After the final citation adjustment, 44 engine integration cases passed. All 6 desktop suites passed again with GPU selection enabled.
+- This build supports grounded Assistant questions on the development PC. A standalone installer with the engine and model, general tool gateway, personal connectors, voice and routines remain separate work.
+
+## 2026-12-13 Botanical Dusk desktop redesign
+
+- Added a new Home screen with a time-based greeting, animated botanical artwork, command search, an Assistant composer and recently opened sources. The composer routes through the existing Assistant coordinator. The orb respects reduced motion.
+- Added the Botanical Dusk palette and shared fonts, refreshed navigation and page headings, and kept the prior library dashboard accessible from Home.
+- Built and deployed a separate preview under build-dusk. Verified Windows captures of Home, Assistant, Library, and Settings against an isolated simulation profile. CTest should run away from the deployed Qt libraries.
+
+## Approved Botanical Dusk screen designs
+
+- Updated Home, Assistant, Library, Workspace and Settings around a shared search bar and sidebar. Added a local task board and kept execution approval in the run dialog.
+
+- Animated the Home orb with a slow float, a moving glass reflection and a changing background glow. Motion stops when Home is hidden or Reduce motion is enabled.
+
+## Phase 1 intelligence
+
+- Started desktop/engine baseline verification and documented the conversation and privacy contract.
+
+- Implemented bounded Chat and Library turns, profile preferences, six-turn-pair history, local memory review and privacy-aware Qwen/Astra routing. Started desktop build and focused verification.
+
+- Focused Python integration passed 45 tests. Qt conversation, memory and source tests passed. Fixed library restore's hard-coded schema ceiling after the v4 migration test caught it.
+
+- Live synthetic checks passed for managed Qwen (greeting and cited Atlas answer) and signed-in Astra Hybrid (standalone Chat with confirmed plan, draft and review). The full five-screen preview rendered with a disposable database.

@@ -13,6 +13,7 @@ ApplicationWindow {
     title: "ELLA — Your personal research library"
     color: theme.bg
     font.family: theme.fontFamily
+    font.pixelSize: preferences.bodySize
     palette.window: theme.bg
     palette.base: theme.panel
     palette.button: theme.panelSoft
@@ -20,21 +21,28 @@ ApplicationWindow {
     palette.windowText: theme.textPrimary
     palette.buttonText: theme.textPrimary
     palette.highlight: theme.accent
-    palette.highlightedText: theme.darkMode ? "#102b23" : "#ffffff"
+    palette.highlightedText: theme.darkMode ? "#27121f" : "#ffffff"
 
     Settings {
         id: preferences
         category: "Appearance"
-        property bool darkMode: false
+        property bool botanicalDarkMode: true
+        property string themeMode: ""
+        property bool showRecentChats: true
+        property int bodySize: 15
+        property bool compact: false
         property bool reducedMotion: false
         property bool onboardingComplete: false
     }
-    EllaTokens { id: theme; darkMode: preferences.darkMode; reducedMotion: preferences.reducedMotion }
+    readonly property bool darkMode: applicationScreenshotMode ? applicationScreenshotDark : preferences.themeMode === "system"
+        ? Qt.styleHints.colorScheme !== Qt.Light
+        : (preferences.themeMode ? preferences.themeMode === "dark" : preferences.botanicalDarkMode)
+    EllaTokens { id: theme; darkMode: window.darkMode; reducedMotion: preferences.reducedMotion }
     property string section: "home"
     property string sectionBeforeReader: "home"
     property string toastMessage: ""
     property bool undoAvailable: false
-    property var collections: []
+
 
     function notify(message, undo) { toastMessage = message; undoAvailable = !!undo; toastTimer.restart() }
     function leaveCurrentPage() { return !stack.currentItem || !stack.currentItem.flushSave || stack.currentItem.flushSave() }
@@ -49,9 +57,24 @@ ApplicationWindow {
         section = "notes"
         stack.replace(notesComponent, {initialNoteId: fileId === undefined ? -1 : fileId})
     }
-    function showSettings() { if (!leaveCurrentPage()) return; section = "settings"; stack.replace(settingsComponent) }
+    function showSettings(category) { if (!leaveCurrentPage()) return; section = category === "automations" ? "automations" : "settings"; stack.replace(settingsComponent, {initialCategory: category || "appearance"}) }
     function showExecution(draft) { if (!leaveCurrentPage()) return; section = "execution"; stack.replace(executionComponent, {initialDraft: draft || ({})}) }
-    function showAssistant() { if (!leaveCurrentPage()) return; section = "assistant"; stack.replace(assistantComponent) }
+    function showAssistant(question, startNew, memory) {
+        if (!leaveCurrentPage()) return
+        if (startNew && !assistantCoordinator.active) assistantCoordinator.newConversation()
+        section = "assistant"
+        stack.replace(assistantComponent, { initialQuestion: question || "", focusComposer: !!startNew, showMemoryOnOpen: !!memory })
+    }
+    function showLibraryOverview() {
+        if (!leaveCurrentPage()) return
+        section = "library"
+        stack.replace(libraryOverviewComponent)
+    }
+    function openCommands() {
+        commandSearch.clear()
+        commands.open()
+        commandSearch.forceActiveFocus()
+    }
     function openReader(fileId, anchor) {
         const details = fileListModel.getDetailsById(fileId)
         if (!details.id) { notify("This source is no longer in the library."); return }
@@ -63,105 +86,209 @@ ApplicationWindow {
     }
 
     Component.onCompleted: {
-        collections = fileListModel.getCollectionPickerOptions()
         if (applicationScreenshotMode) {
-            preferences.darkMode = applicationScreenshotDark
             if (applicationStartupPage === "onboarding") welcome.open()
             else if (applicationStartupPage === "library") showLibrary("", "library")
             else if (applicationStartupPage === "notes") showNotes()
             else if (applicationStartupPage === "settings") showSettings()
-            else if (applicationStartupPage === "assistant") showAssistant()
+            else if (applicationStartupPage === "workspace") showExecution()
+            else if (applicationStartupPage === "assistant") {
+                const conversations = assistantCoordinator.conversations
+                if (conversations.length > 0) assistantCoordinator.openConversation(conversations[0].id)
+                showAssistant()
+            }
             else if (applicationStartupPage === "reader" && applicationStartupFileId >= 0) openReader(applicationStartupFileId, ({}))
         } else if (!preferences.onboardingComplete) welcome.open()
     }
     onClosing: function(close) { if (!leaveCurrentPage()) close.accepted = false }
-    Connections { target: libraryService; function onChanged() { collections = fileListModel.getCollectionPickerOptions() } }
 
     RowLayout {
         anchors.fill: parent; spacing: 0
         Rectangle {
-            Layout.preferredWidth: window.width < 1180 ? 188 : 220
+            Layout.preferredWidth: Math.min(264, Math.max(188, Math.round(window.width * 0.185)))
             Layout.fillHeight: true
             color: theme.sidebarA
             ColumnLayout {
-                anchors.fill: parent; anchors.margins: 20; spacing: 8
+                anchors.fill: parent; anchors.margins: 16; spacing: 8
                 Item { Layout.preferredHeight: 8 }
                 RowLayout {
-                    spacing: 10
-                    Rectangle {
-                        width: 36; height: 40; radius: 10; color: theme.accent
-                        Text { anchors.centerIn: parent; text: "e"; font.family: "Georgia"; font.bold: true; font.pixelSize: 34; color: theme.darkMode ? "#102b23" : "white" }
-                    }
-                    Label { text: "ELLA"; color: theme.textPrimary; font.pixelSize: 24; font.letterSpacing: 3; font.bold: true }
-                }
-                Label { text: "A place for what you know."; color: theme.textSecondary; font.pixelSize: 11; Layout.topMargin: 5 }
-                Item { Layout.preferredHeight: 24 }
-                EllaButton { tokens: theme; text: "+  Add sources"; tone: "primary"; Layout.fillWidth: true; onClicked: importer.openChooser() }
-                Item { Layout.preferredHeight: 16 }
-                Repeater {
-                    model: [{key:"home",label:"Overview",icon:"⌂"},{key:"assistant",label:"Assistant",icon:"✦"},{key:"library",label:"Library",icon:"▤"},{key:"favorites",label:"Favorites",icon:"☆"},{key:"collections",label:"Collections",icon:"▱"},{key:"notes",label:"Notes",icon:"✎"},{key:"execution",label:"Execution lab",icon:"▷"}]
-                    delegate: ItemDelegate {
-                        required property var modelData
-                        Layout.fillWidth: true; implicitHeight: 44
-                        Accessible.name: modelData.label
-                        background: Rectangle { radius: 9; color: window.section === modelData.key ? theme.accentSoft : (parent.hovered ? theme.panelMuted : "transparent"); border.color: parent.activeFocus ? theme.accent : "transparent" }
-                        contentItem: Row {
-                            spacing: 12
-                            Label { width: 21; text: modelData.icon; color: window.section === modelData.key ? theme.accent : theme.textSecondary; font.pixelSize: 20 }
-                            Label { text: modelData.label; color: window.section === modelData.key ? theme.accent : theme.textPrimary; font.pixelSize: 14; font.bold: window.section === modelData.key }
-                        }
-                        onClicked: {
-                            if (modelData.key === "home") window.showHome()
-                            else if (modelData.key === "assistant") window.showAssistant()
-                            else if (modelData.key === "notes") window.showNotes()
-                            else if (modelData.key === "execution") window.showExecution()
-                            else window.showLibrary("", modelData.key)
+                    Layout.leftMargin: 10
+                    spacing: 14
+                    Canvas {
+                        Layout.preferredWidth: 52
+                        Layout.preferredHeight: 32
+                        onPaint: {
+                            const ctx = getContext("2d")
+                            ctx.clearRect(0, 0, width, height)
+                            const ribbon = ctx.createLinearGradient(3, 0, 49, 32)
+                            ribbon.addColorStop(0, "#ff9d52")
+                            ribbon.addColorStop(0.5, "#d45150")
+                            ribbon.addColorStop(1, "#8d225f")
+                            ctx.strokeStyle = ribbon
+                            ctx.lineWidth = 5
+                            ctx.lineCap = "round"
+                            ctx.beginPath()
+                            ctx.moveTo(26, 16)
+                            ctx.bezierCurveTo(14, 3, 4, 4, 4, 16)
+                            ctx.bezierCurveTo(4, 28, 14, 29, 26, 16)
+                            ctx.bezierCurveTo(38, 3, 48, 4, 48, 16)
+                            ctx.bezierCurveTo(48, 28, 38, 29, 26, 16)
+                            ctx.stroke()
                         }
                     }
+                    Label { text: "ELLA"; color: theme.textPrimary; font.pixelSize: 24; font.letterSpacing: 7; font.bold: true }
                 }
-                Rectangle { Layout.fillWidth: true; height: 1; color: theme.border; Layout.topMargin: 16; Layout.bottomMargin: 10 }
-                Label { text: "YOUR COLLECTIONS"; font.pixelSize: 10; font.letterSpacing: 1.2; color: theme.textMuted }
-                Repeater {
-                    model: window.collections.slice(0, 6)
-                    delegate: ItemDelegate {
-                        required property var modelData
-                        Layout.fillWidth: true; implicitHeight: 34
-                        text: "·  " + (modelData.name || modelData.label || "Collection")
-                        font.pixelSize: 12
-                        onClicked: window.showLibrary("", "collections", Number(modelData.id))
+                Item { Layout.preferredHeight: 17 }
+                EllaButton { tokens: theme; text: "+  New chat"; radiusValue: 22; Layout.fillWidth: true; fillColor: theme.panelMuted; borderLine: "transparent"; enabled: !assistantCoordinator.active; onClicked: window.showAssistant("", true) }
+                Item { Layout.preferredHeight: 15 }
+                ScrollView {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    contentWidth: availableWidth
+                    clip: true
+                    ColumnLayout {
+                        width: parent.width
+                        spacing: 4
+                        NavRow { title: "Home"; glyph: "\uE80F"; selected: window.section === "home"; onClicked: window.showHome() }
+                        NavRow { title: "Assistant"; glyph: "\uE734"; selected: window.section === "assistant"; onClicked: window.showAssistant() }
+                        NavRow { title: "Library"; glyph: "\uE82D"; selected: ["library", "favorites", "collections", "notes", "reader"].indexOf(window.section) >= 0; onClicked: window.showLibrary("") }
+                        NavRow { title: "Workspace"; glyph: "\uECA5"; selected: window.section === "execution"; onClicked: window.showExecution() }
+                        NavRow { title: "Automations"; glyph: "\uE945"; selected: window.section === "automations"; onClicked: window.showSettings("automations") }
+                        Label {
+                            text: "Recent"
+                            visible: preferences.showRecentChats && assistantCoordinator.conversations.length > 0
+                            Layout.topMargin: 24; Layout.bottomMargin: 5; Layout.leftMargin: 9
+                            color: theme.textSecondary
+                        }
+                        Repeater {
+                            model: preferences.showRecentChats ? assistantCoordinator.conversations.slice(0, 6) : []
+                            delegate: NavRow {
+                                required property var modelData
+                                title: modelData.title || "Untitled conversation"
+                                glyph: "\uE8BD"
+                                selected: window.section === "assistant" && modelData.id === assistantCoordinator.currentConversationId
+                                enabled: !assistantCoordinator.active
+                                onClicked: {
+                                    if (!window.leaveCurrentPage()) return
+                                    assistantCoordinator.openConversation(modelData.id)
+                                    if (window.section !== "assistant") window.showAssistant()
+                                }
+                            }
+                        }
                     }
                 }
-                Label { visible: window.collections.length === 0; text: "Organize at your own pace."; color: theme.textMuted; font.pixelSize: 11; Layout.topMargin: 8 }
-                Item { Layout.fillHeight: true }
-                EllaButton { tokens: theme; Layout.fillWidth: true; text: libraryService.activity.running ? "◌  Indexing sources…" : "◌  Activity"; tone: "ghost"; onClicked: activity.open() }
-                EllaButton { tokens: theme; Layout.fillWidth: true; text: "Settings"; tone: "ghost"; onClicked: window.showSettings() }
-                Label { text: "Local by design. Yours to keep."; font.pixelSize: 10; color: theme.textMuted; Layout.topMargin: 12 }
-                Label { text: "Commands  ·  Ctrl+K"; font.pixelSize: 10; color: theme.textMuted }
+                NavRow { title: "Settings"; glyph: "\uE713"; selected: window.section === "settings"; onClicked: window.showSettings() }
+                Rectangle { Layout.fillWidth: true; height: 1; color: theme.border }
+                NavRow { title: assistantCoordinator.preferences.displayName; glyph: "S"; profile: true; onClicked: window.showSettings("general") }
             }
         }
-        Rectangle { width: 1; Layout.fillHeight: true; color: theme.border }
-        StackView {
-            id: stack
-            Layout.fillWidth: true; Layout.fillHeight: true
-            initialItem: homeComponent
-            pushEnter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: preferences.reducedMotion ? 0 : 140 } }
-            pushExit: Transition { }
-            popEnter: Transition { }
-            popExit: Transition { }
-            replaceEnter: Transition { }
-            replaceExit: Transition { }
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: 0
+            Item {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 72
+                EllaButton {
+                    anchors.centerIn: parent
+                    width: Math.min(650, parent.width - 135)
+                    tokens: theme
+                    radiusValue: 22
+                    text: "Search anything"
+                    onClicked: window.openCommands()
+                    contentItem: RowLayout {
+                        Label { text: "\uE721"; font.family: "Segoe MDL2 Assets"; color: theme.textPrimary; font.pixelSize: 18 }
+                        Label { text: "Search anything"; Layout.fillWidth: true; color: theme.textSecondary; Layout.leftMargin: 8; font.pixelSize: 16 }
+                        Label { text: "Ctrl K"; color: theme.textSecondary; font.pixelSize: 13 }
+                    }
+                }
+                EllaButton {
+                    anchors.right: parent.right; anchors.rightMargin: 19; anchors.verticalCenter: parent.verticalCenter
+                    tokens: theme
+                    text: "\uEA8F"
+                    Accessible.name: "Open activity"
+                    font.family: "Segoe MDL2 Assets"
+                    font.pixelSize: 21
+                    fillColor: "transparent"; borderLine: "transparent"
+                    onClicked: activity.open()
+                }
+            }
+            StackView {
+                id: stack
+                Layout.fillWidth: true; Layout.fillHeight: true
+                initialItem: homeComponent
+                pushEnter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: preferences.reducedMotion ? 0 : 140 } }
+                pushExit: Transition { }
+                popEnter: Transition { }
+                popExit: Transition { }
+                replaceEnter: Transition { }
+                replaceExit: Transition { }
+            }
         }
     }
-    Component { id: homeComponent; HomePage { darkMode: preferences.darkMode; onSearchRequested: function(query) { window.showLibrary(query) } onOpenSource: function(id) { window.openReader(id) } onOpenNotes: function(id) { window.showNotes(id) } onAddSources: importer.openChooser() } }
-    Component { id: browserComponent; BrowserPage { darkMode: preferences.darkMode; onRequestOpenReader: function(id, anchor) { window.openReader(id, anchor) } onAddSources: importer.openChooser(); onImportPathsRequested: function(paths) { importer.prepare(paths) } onNotify: function(message, undo) { window.notify(message, undo) } } }
-    Component { id: readerComponent; ReaderPage { darkMode: preferences.darkMode; navigationStack: stack; onRequestBack: { stack.pop(); window.section = window.sectionBeforeReader } onSourceNoteCreated: function(id) { window.showNotes(id) } onOpenRelatedSource: function(id, anchor) { window.openReader(id, anchor) } } }
-    Component { id: notesComponent; NotesPage { darkMode: preferences.darkMode; onOpenSource: function(id) { window.openReader(id) } onNotify: function(message) { window.notify(message) } } }
-    Component { id: settingsComponent; SettingsPage { darkMode: preferences.darkMode; reducedMotion: preferences.reducedMotion; onDarkModeRequested: function(value) { preferences.darkMode = value } onReducedMotionRequested: function(value) { preferences.reducedMotion = value } onAddSources: importer.openChooser(); onNotify: function(message) { window.notify(message) } } }
-    Component { id: executionComponent; ExecutionPage { darkMode: preferences.darkMode } }
-    Component { id: assistantComponent; AssistantPage { darkMode: preferences.darkMode; onOpenSource: function(fileId, anchor) { window.openReader(fileId, anchor) } onOpenSettings: window.showSettings(); onExecutionDraftRequested: function(draft) { window.showExecution(draft) } } }
 
-    ImportDialog { id: importer; darkMode: preferences.darkMode; onImportStarted: { preferences.onboardingComplete = true; activity.open() } }
-    ActivityDrawer { id: activity; darkMode: preferences.darkMode; width: Math.min(440, window.width * 0.6); height: window.height; edge: Qt.RightEdge }
+    component NavRow: ItemDelegate {
+        id: nav
+        required property string title
+        required property string glyph
+        property bool selected: false
+        property bool profile: false
+        Layout.fillWidth: true
+        implicitHeight: preferences.compact ? 38 : 46
+        Accessible.name: title
+        background: Rectangle {
+            radius: 9
+            color: nav.selected ? theme.accentSoft : (nav.hovered ? theme.panelMuted : "transparent")
+            border.color: nav.activeFocus ? theme.accent : "transparent"
+        }
+        contentItem: RowLayout {
+            spacing: 14
+            Rectangle {
+                Layout.preferredWidth: 25; Layout.preferredHeight: 25
+                radius: 13
+                color: nav.profile ? theme.accent : "transparent"
+                Label {
+                    anchors.centerIn: parent
+                    text: nav.glyph
+                    font.family: nav.profile ? theme.fontFamily : "Segoe MDL2 Assets"
+                    font.pixelSize: nav.profile ? 15 : 19
+                    color: nav.profile ? "#24131e" : (nav.selected ? theme.accent : theme.textPrimary)
+                }
+            }
+            Label { Layout.fillWidth: true; text: nav.title; textFormat: Text.PlainText; elide: Text.ElideRight; color: theme.textPrimary; font.pixelSize: preferences.bodySize + 1 }
+        }
+    }
+    Component { id: homeComponent
+        DuskHome {
+            tokens: theme
+            onSearchRequested: window.openCommands()
+            onAskRequested: function(question) { window.showAssistant(question, true) }
+            onAddSources: importer.openChooser()
+            onProviderSettings: window.showSettings()
+            onOpenLibrary: window.showLibrary("")
+            onOpenWorkspace: window.showExecution()
+            onOpenActivity: activity.open()
+            onOpenOverview: window.showLibraryOverview()
+            onOpenSource: function(fileId) { window.openReader(fileId) }
+        }
+    }
+    Component { id: libraryOverviewComponent; HomePage { darkMode: window.darkMode; onSearchRequested: function(query) { window.showLibrary(query) } onOpenSource: function(id) { window.openReader(id) } onOpenNotes: function(id) { window.showNotes(id) } onAddSources: importer.openChooser() } }
+    Component { id: browserComponent; BrowserPage { darkMode: window.darkMode; onOpenTab: function(tab) { if (tab === "notes") window.showNotes(); else window.showLibrary("", tab) }; onRequestOpenReader: function(id, anchor) { window.openReader(id, anchor) } onAddSources: importer.openChooser(); onImportPathsRequested: function(paths) { importer.prepare(paths) } onNotify: function(message, undo) { window.notify(message, undo) } } }
+    Component { id: readerComponent; ReaderPage { darkMode: window.darkMode; navigationStack: stack; onRequestBack: { stack.pop(); window.section = window.sectionBeforeReader } onSourceNoteCreated: function(id) { window.showNotes(id) } onOpenRelatedSource: function(id, anchor) { window.openReader(id, anchor) } } }
+    Component { id: notesComponent; NotesPage { darkMode: window.darkMode; onOpenSource: function(id) { window.openReader(id) } onNotify: function(message) { window.notify(message) } } }
+    Component { id: settingsComponent; SettingsPage { darkMode: window.darkMode; reducedMotion: preferences.reducedMotion
+        themeMode: preferences.themeMode || (preferences.botanicalDarkMode ? "dark" : "light")
+        bodySize: preferences.bodySize; compact: preferences.compact; showRecentChats: preferences.showRecentChats
+        onOpenMemory: window.showAssistant("", false, true)
+        onThemeRequested: function(mode) { preferences.themeMode = mode }
+        onBodySizeRequested: function(size) { preferences.bodySize = size }
+        onCompactRequested: function(value) { preferences.compact = value }
+        onRecentChatsRequested: function(value) { preferences.showRecentChats = value } onReducedMotionRequested: function(value) { preferences.reducedMotion = value } onAddSources: importer.openChooser(); onNotify: function(message) { window.notify(message) } } }
+    Component { id: executionComponent; ExecutionPage { darkMode: window.darkMode } }
+    Component { id: assistantComponent; AssistantPage { darkMode: window.darkMode; onAddSources: importer.openChooser(); onOpenSource: function(fileId, anchor) { window.openReader(fileId, anchor) } onOpenSettings: window.showSettings(); onExecutionDraftRequested: function(draft) { window.showExecution(draft) } } }
+
+    ImportDialog { id: importer; darkMode: window.darkMode; onImportStarted: { preferences.onboardingComplete = true; activity.open() } }
+    ActivityDrawer { id: activity; darkMode: window.darkMode; width: Math.min(440, window.width * 0.6); height: window.height; edge: Qt.RightEdge }
     Timer { id: toastTimer; interval: 9000; onTriggered: window.toastMessage = "" }
     Rectangle {
         z: 50; visible: window.toastMessage !== ""
@@ -174,7 +301,7 @@ ApplicationWindow {
             Button { text: "×"; Accessible.name: "Dismiss notification"; onClicked: window.toastMessage = "" }
         }
     }
-    Shortcut { sequence: "Ctrl+K"; onActivated: { commands.open(); commandSearch.forceActiveFocus() } }
+    Shortcut { sequence: "Ctrl+K"; onActivated: window.openCommands() }
     Shortcut { sequence: "Ctrl+F"; onActivated: { window.showLibrary(""); if (stack.currentItem.focusSearch) stack.currentItem.focusSearch() } }
     Shortcut { sequence: "Ctrl+N"; onActivated: { window.showNotes(); if (stack.currentItem.createNote) stack.currentItem.createNote() } }
     Shortcut { sequence: "Ctrl+O"; onActivated: importer.openChooser() }

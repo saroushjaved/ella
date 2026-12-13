@@ -79,7 +79,7 @@ private slots:
         QVERIFY(QFile::exists(original)); QVERIFY(QFile::exists(AppConfig::databasePath()));
     }
     void assistantSchemaIsBoundedAndBackedUp() {
-        QSqlDatabase db=DatabaseManager::instance().database(); QSqlQuery version(db); QVERIFY(version.exec("PRAGMA user_version")); QVERIFY(version.next()); QCOMPARE(version.value(0).toInt(),3);
+        QSqlDatabase db=DatabaseManager::instance().database(); QSqlQuery version(db); QVERIFY(version.exec("PRAGMA user_version")); QVERIFY(version.next()); QCOMPARE(version.value(0).toInt(),DatabaseManager::schemaVersion);
         const QString now="2026-12-04T00:00:00Z",conversation="conversation-1",user="message-user",answer="message-answer";
         QSqlQuery insert(db); insert.prepare("INSERT INTO assistant_conversations(id,title,provider_mode,status,created_at,updated_at) VALUES(?,?,?,?,?,?)");
         for(const QVariant& value:QVariantList{conversation,"Test conversation","local","active",now,now})insert.addBindValue(value); QVERIFY(insert.exec());

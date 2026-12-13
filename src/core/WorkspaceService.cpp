@@ -113,7 +113,7 @@ QVariantMap stageRestore(const QString& path) {
         Connection db(stage+"/library.sqlite");
         QSqlQuery check(db.db);
         if(!db.db.isOpen() || !check.exec("PRAGMA quick_check") || !check.next() || check.value(0)!="ok") return failure("Backup database failed its integrity check.");
-        if(!check.exec("PRAGMA user_version") || !check.next() || check.value(0).toInt()>3) return failure("Backup requires a newer ELLA version.");
+        if(!check.exec("PRAGMA user_version") || !check.next() || check.value(0).toInt()>DatabaseManager::schemaVersion) return failure("Backup requires a newer ELLA version.");
         if(!db.db.transaction()) return failure("Cannot prepare restored notes.");
         QSet<int> ids;
         for(const auto& value:manifest["notes"].toArray()) {

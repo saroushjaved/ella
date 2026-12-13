@@ -10,13 +10,13 @@ class AssistantRepository
 public:
     explicit AssistantRepository(const QString& connectionName = QStringLiteral("secondbrain_connection"));
 
-    QVariantList retrieveGrounding(const QString& prompt, int limit = 12, QString* error = nullptr) const;
+    QVariantList retrieveGrounding(const QString& prompt, int limit = 12, QString* error = nullptr, qint64 fileId = -1) const;
     QVariantMap beginTurn(const QString& prompt, const QString& providerMode,
                           const QString& conversationId = QString(), QString* error = nullptr) const;
     bool completeTurn(const QString& assistantMessageId, const QString& answer,
                       const QString& provider, const QString& model,
                       const QVariantList& citedExcerptIds, const QVariantList& suppliedContexts,
-                      QString* error = nullptr) const;
+                      QString* error = nullptr, const QVariantMap& details = {}) const;
     bool terminateTurn(const QString& assistantMessageId, const QString& status,
                        const QString& partialContent, const QString& errorCode,
                        QString* error = nullptr) const;
@@ -25,6 +25,7 @@ public:
     QVariantList memorySuggestions() const;
     QVariantList memories() const;
     QVariantList approvedMemories(int limit = 10) const;
+    QVariantList recentHistory(const QString& conversationId) const;
     bool suggestMemory(const QString& messageId, const QString& text, const QString& category,
                        const QString& rationale, QString* error = nullptr) const;
     bool reviewMemorySuggestion(const QString& suggestionId, bool approve, QString* error = nullptr) const;

@@ -425,7 +425,7 @@ bool DatabaseManager::migrate()
     }
     const int current = version.value(0).toInt();
     version.finish();
-    constexpr int supported = 3;
+    constexpr int supported = schemaVersion;
     if (current > supported) {
         m_lastError = QStringLiteral("This library was created by a newer ELLA. Install that version to open it.");
         return false;
@@ -434,7 +434,7 @@ bool DatabaseManager::migrate()
     // VACUUM INTO creates a consistent snapshot including WAL pages. Never move,
     // replace or reset the source database when a migration fails.
     if (db.tables().contains(QStringLiteral("files"))) {
-        const QString backup = AppConfig::databasePath() + QStringLiteral(".before-v3-")
+        const QString backup = AppConfig::databasePath() + QStringLiteral(".before-v4-")
             + QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMdd-HHmmsszzz")) + QStringLiteral(".sqlite");
         QSqlQuery copy(db);
         copy.prepare(QStringLiteral("VACUUM INTO ?"));
@@ -483,7 +483,8 @@ bool DatabaseManager::migrate()
         QStringLiteral("CREATE INDEX IF NOT EXISTS idx_execution_drafts_conversation ON execution_drafts(conversation_id,created_at DESC)"),
         QStringLiteral("CREATE TABLE IF NOT EXISTS assistant_activity(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, conversation_id TEXT REFERENCES assistant_conversations(id) ON DELETE SET NULL, entity_id TEXT, safe_metadata_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL)"),
         QStringLiteral("CREATE INDEX IF NOT EXISTS idx_assistant_activity_time ON assistant_activity(created_at DESC,id DESC)"),
-        QStringLiteral("PRAGMA user_version=3")
+        QStringLiteral("CREATE TABLE IF NOT EXISTS assistant_turn_details(message_id TEXT PRIMARY KEY REFERENCES assistant_messages(id) ON DELETE CASCADE, intent TEXT NOT NULL CHECK(intent IN ('chat','library')), configured_mode TEXT NOT NULL, route TEXT NOT NULL, reason TEXT NOT NULL, external_attempt INTEGER NOT NULL CHECK(external_attempt IN (0,1)))"),
+        QStringLiteral("PRAGMA user_version=%1").arg(schemaVersion)
     };
     for (const QString& statement : changes) {
         QSqlQuery query(db);

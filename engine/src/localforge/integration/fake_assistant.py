@@ -26,7 +26,7 @@ class FakeAssistant:
     def handle(self, message: dict[str, Any]) -> None:
         validate_request(message); request_id, kind = message["request_id"], message["type"]
         if kind == "hello":
-            self.event(request_id, "hello", simulation=True, capabilities=["streaming", "cancellation", "citations"])
+            self.event(request_id, "hello", simulation=True, capabilities=["streaming", "cancellation", "citations", "assistant-turn-options"])
         elif kind == "chat":
             if self.active:
                 self.event(request_id, "failure", code="busy", message="A simulated answer is already active."); return
@@ -59,17 +59,23 @@ class FakeAssistant:
             time.sleep(self.step_seconds); self.out.write(b"{not-json}\n"); self.out.flush(); return
         if scenario == "timeout": return
         chunks = ("This is a ", "deterministic cited ", "assistant answer.")
+        options = message.get("options")
+        if options and options["intent"] == "chat":
+            history = options["history"]
+            chunks = ("Test conversation response.",) if not history else ("Earlier you said: ", history[-2]["text"][:512])
         for sequence, text in enumerate(chunks, 1):
             time.sleep(self.step_seconds)
             if cancel.is_set(): self.finish(request_id, "cancelled", code="cancelled", message="Answer cancelled."); return
             self.event(request_id, "chunk", sequence=sequence, text=text)
+            if scenario == "idle_timeout":
+                return
         time.sleep(self.step_seconds)
         if cancel.is_set(): self.finish(request_id, "cancelled", code="cancelled", message="Answer cancelled.")
         elif scenario == "failure": self.finish(request_id, "failure", code="simulated_failure", message="Deterministic assistant failure.")
         else:
             citations = [{"excerpt_id": item["id"]} for item in message["contexts"][:2]]
             self.finish(request_id, "success", answer="".join(chunks), citations=citations,
-                        provider="fake", model="deterministic-assistant")
+                        provider="fake", model="deterministic-assistant", **({"route_reason": "simulation", "external_attempt": False} if options else {}))
 
 
 def main(argv=None) -> int:

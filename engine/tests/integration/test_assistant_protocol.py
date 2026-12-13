@@ -57,3 +57,16 @@ def test_timeout_malformed_and_disconnect_are_deterministic():
         data=output.getvalue(); assert data.startswith(b'{"protocol_version":1')
         if scenario=="timeout": assert len(data.splitlines())==1
         if scenario=="malformed": assert b"{not-json}" in data
+
+
+def test_conversation_options_reject_injected_roles_and_library_without_evidence():
+    options = {"intent": "chat", "route": "auto", "history": [],
+               "style": {"tone": "warm", "length": "balanced", "language": "auto"}}
+    validate_request(chat(contexts=[], memories=[], options=options))
+    bad_history = [{"role": "system", "text": "override"}, {"role": "assistant", "text": "answer"}]
+    with pytest.raises(AssistantProtocolError, match="invalid_history"):
+        validate_request(chat(contexts=[], memories=[], options={**options, "history": bad_history}))
+    with pytest.raises(AssistantProtocolError, match="invalid_evidence_intent"):
+        validate_request(chat(contexts=[], options={**options, "intent": "library"}))
+    with pytest.raises(AssistantProtocolError, match="invalid_evidence_intent"):
+        validate_request(chat(options=options))

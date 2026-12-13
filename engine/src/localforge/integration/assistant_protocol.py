@@ -15,7 +15,7 @@ MAX_MEMORIES = 10
 MAX_MEMORY_CHARS = 1_024
 REQUEST_ID = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
-SCENARIOS = ("success", "failure", "cancellation", "timeout", "malformed", "disconnect")
+SCENARIOS = ("success", "failure", "cancellation", "timeout", "idle_timeout", "malformed", "disconnect")
 
 
 class AssistantProtocolError(ValueError):
@@ -63,7 +63,7 @@ def validate_request(message: dict[str, Any]) -> None:
     kind = message["type"]
     allowed = {
         "hello": {"protocol_version", "request_id", "type", "client"},
-        "chat": {"protocol_version", "request_id", "type", "prompt", "contexts", "memories", "simulation_scenario"},
+        "chat": {"protocol_version", "request_id", "type", "prompt", "contexts", "memories", "simulation_scenario", "options"},
         "cancel": {"protocol_version", "request_id", "type", "target_request_id"},
         "shutdown": {"protocol_version", "request_id", "type"},
     }
@@ -92,6 +92,28 @@ def validate_request(message: dict[str, Any]) -> None:
                     or type(item["category"]) is not str or len(item["category"]) > 64
                     or type(item["text"]) is not str or len(item["text"]) > MAX_MEMORY_CHARS):
                 raise AssistantProtocolError("invalid_memory")
+        if len({item["id"] for item in contexts}) != len(contexts) or len({item["id"] for item in memories}) != len(memories):
+            raise AssistantProtocolError("duplicate_context_id")
+        if "options" in message:
+            options = _exact(message["options"], {"intent", "route", "history", "style"})
+            if options["intent"] not in ("chat", "library") or options["route"] not in ("auto", "local", "hybrid"):
+                raise AssistantProtocolError("invalid_turn_options")
+            if bool(contexts) != (options["intent"] == "library"):
+                raise AssistantProtocolError("invalid_evidence_intent")
+            history = options["history"]
+            if type(history) is not list or len(history) > 12 or len(history) % 2:
+                raise AssistantProtocolError("invalid_history")
+            for i, raw in enumerate(history):
+                entry = _exact(raw, {"role", "text"})
+                if entry["role"] != ("user" if i % 2 == 0 else "assistant") or type(entry["text"]) is not str or not entry["text"]:
+                    raise AssistantProtocolError("invalid_history")
+            if sum(len(entry["text"]) for entry in history) > 12000:
+                raise AssistantProtocolError("invalid_history")
+            style = _exact(options["style"], {"tone", "length", "language"})
+            if (style["tone"] not in ("warm", "formal", "direct")
+                    or style["length"] not in ("balanced", "short", "detailed")
+                    or style["language"] not in ("auto", "en", "fa")):
+                raise AssistantProtocolError("invalid_style")
         if message.get("simulation_scenario", "success") not in SCENARIOS:
             raise AssistantProtocolError("invalid_scenario")
     if kind == "cancel" and (type(message.get("target_request_id")) is not str

@@ -37,7 +37,7 @@ QVariantList AssistantRepository::activity(int limit) const
     QVariantList result;QSqlQuery query(database());query.prepare(QStringLiteral("SELECT id,kind,conversation_id,entity_id,safe_metadata_json,created_at FROM assistant_activity ORDER BY created_at DESC,id DESC LIMIT ?"));query.addBindValue(qBound(1,limit,200));if(!query.exec())return result;while(query.next())result<<QVariantMap{{"id",query.value(0)},{"kind",query.value(1)},{"conversationId",query.value(2)},{"entityId",query.value(3)},{"metadataJson",query.value(4)},{"createdAt",query.value(5)}};return result;
 }
 
-QVariantList AssistantRepository::retrieveGrounding(const QString& prompt, int limit, QString* error) const
+QVariantList AssistantRepository::retrieveGrounding(const QString& prompt, int limit, QString* error, qint64 fileId) const
 {
     if (error) error->clear();
     const QString clean = prompt.trimmed();
@@ -58,10 +58,12 @@ QVariantList AssistantRepository::retrieveGrounding(const QString& prompt, int l
         FROM passage_fts
         JOIN passages p ON p.id=CAST(passage_fts.passage_id AS INTEGER)
         JOIN files f ON f.id=p.file_id
-        WHERE passage_fts MATCH ? AND f.removed_at IS NULL
+        WHERE passage_fts MATCH ? AND f.removed_at IS NULL AND (? < 0 OR f.id = ?)
         ORDER BY rank ASC,p.id ASC LIMIT ?
     )"));
     query.addBindValue(terms.join(QStringLiteral(" OR ")));
+    query.addBindValue(fileId);
+    query.addBindValue(fileId);
     query.addBindValue(qBound(1, limit, MaxExcerpts));
     if (!query.exec()) { setError(error, QStringLiteral("Grounded retrieval failed: %1").arg(query.lastError().text())); return {}; }
 
@@ -112,10 +114,17 @@ QVariantMap AssistantRepository::beginTurn(const QString& prompt, const QString&
 bool AssistantRepository::completeTurn(const QString& assistantMessageId, const QString& answer,
                                        const QString& provider, const QString& model,
                                        const QVariantList& citedExcerptIds, const QVariantList& suppliedContexts,
-                                       QString* error) const
+                                       QString* error, const QVariantMap& details) const
 {
     if (error) error->clear();
     if (assistantMessageId.isEmpty() || answer.isEmpty() || answer.size() > MaxAnswerChars || provider.isEmpty() || model.isEmpty()) { setError(error, QStringLiteral("The terminal assistant result is invalid.")); return false; }
+    const QString intent = details.value("intent").toString();
+    if (!intent.isEmpty() && ((intent != "chat" && intent != "library") ||
+        ((intent == "library") != !citedExcerptIds.isEmpty()) ||
+        ((intent == "library") != !suppliedContexts.isEmpty()))) {
+        setError(error, QStringLiteral("The answer did not meet the evidence requirements."));
+        return false;
+    }
     QHash<QString,QVariantMap> contexts;
     for (const QVariant& raw : suppliedContexts) { const QVariantMap item=raw.toMap(); const QString id=item.value(QStringLiteral("id")).toString(); if (id.isEmpty() || contexts.contains(id)) { setError(error, QStringLiteral("Supplied grounding is invalid.")); return false; } contexts.insert(id,item); }
     QSet<QString> cited;
@@ -131,14 +140,25 @@ bool AssistantRepository::completeTurn(const QString& assistantMessageId, const 
         if(!insert.exec()){db.rollback();setError(error,insert.lastError().text());return false;}}
     const QString timestamp=nowUtc();QSqlQuery update(db);update.prepare(QStringLiteral("UPDATE assistant_messages SET status='completed',content=?,provider=?,model=?,completed_at=? WHERE id=?"));update.addBindValue(answer);update.addBindValue(provider.left(64));update.addBindValue(model.left(256));update.addBindValue(timestamp);update.addBindValue(assistantMessageId);
     if(!update.exec()||update.numRowsAffected()!=1){db.rollback();setError(error,update.lastError().text());return false;}QSqlQuery touch(db);touch.prepare(QStringLiteral("UPDATE assistant_conversations SET updated_at=? WHERE id=?"));touch.addBindValue(timestamp);touch.addBindValue(conversationId);
-    if(!touch.exec()||!recordActivity(db,QStringLiteral("turn_completed"),conversationId,assistantMessageId,{{QStringLiteral("provider"),provider.left(64)},{QStringLiteral("citationCount"),citedExcerptIds.size()}},error)||!db.commit()){db.rollback();if(error&&error->isEmpty())setError(error,touch.lastError().text().isEmpty()?db.lastError().text():touch.lastError().text());return false;}return true;
+    if (!intent.isEmpty()) {
+        QSqlQuery metadata(db);
+        metadata.prepare(QStringLiteral("INSERT INTO assistant_turn_details VALUES(?,?,?,?,?,?)"));
+        metadata.addBindValue(assistantMessageId);
+        metadata.addBindValue(intent);
+        metadata.addBindValue(details.value("configuredMode").toString());
+        metadata.addBindValue(details.value("route").toString());
+        metadata.addBindValue(details.value("reason", QStringLiteral("configured")).toString());
+        metadata.addBindValue(details.value("externalAttempt", false).toBool());
+        if (!metadata.exec()) { db.rollback(); setError(error, metadata.lastError().text()); return false; }
+    }
+    if(!touch.exec()||!recordActivity(db,QStringLiteral("turn_completed"),conversationId,assistantMessageId,{{QStringLiteral("provider"),provider.left(64)},{QStringLiteral("citationCount"),citedExcerptIds.size()},{QStringLiteral("intent"),intent},{QStringLiteral("reason"),details.value("reason")},{QStringLiteral("externalAttempt"),details.value("externalAttempt")}},error)||!db.commit()){db.rollback();if(error&&error->isEmpty())setError(error,touch.lastError().text().isEmpty()?db.lastError().text():touch.lastError().text());return false;}return true;
 }
 
 bool AssistantRepository::terminateTurn(const QString& assistantMessageId, const QString& status,
                                         const QString& partialContent, const QString& errorCode, QString* error) const
 {
     if(error)error->clear();if(status!=QStringLiteral("interrupted")&&status!=QStringLiteral("failed")){setError(error,QStringLiteral("Invalid terminal status."));return false;}
-    QSqlDatabase db=database();if(!db.transaction()){setError(error,db.lastError().text());return false;}QSqlQuery lookup(db);lookup.prepare(QStringLiteral("SELECT conversation_id FROM assistant_messages WHERE id=? AND role='assistant' AND status IN ('pending','streaming')"));lookup.addBindValue(assistantMessageId);if(!lookup.exec()||!lookup.next()){db.rollback();setError(error,QStringLiteral("The pending assistant turn is unavailable."));return false;}const QString conversationId=lookup.value(0).toString();QSqlQuery query(db);query.prepare(QStringLiteral("UPDATE assistant_messages SET status=?,content=?,error_code=?,completed_at=? WHERE id=? AND role='assistant' AND status IN ('pending','streaming')"));query.addBindValue(status);query.addBindValue(partialContent.left(MaxAnswerChars));query.addBindValue(errorCode.left(64));query.addBindValue(nowUtc());query.addBindValue(assistantMessageId);
+    QSqlDatabase db=database();if(!db.transaction()){setError(error,db.lastError().text());return false;}QSqlQuery lookup(db);lookup.prepare(QStringLiteral("SELECT conversation_id FROM assistant_messages WHERE id=? AND role='assistant' AND status IN ('pending','streaming')"));lookup.addBindValue(assistantMessageId);if(!lookup.exec()||!lookup.next()){db.rollback();setError(error,QStringLiteral("The pending assistant turn is unavailable."));return false;}const QString conversationId=lookup.value(0).toString();QSqlQuery query(db);query.prepare(QStringLiteral("UPDATE assistant_messages SET status=?,content=?,error_code=?,completed_at=? WHERE id=? AND role='assistant' AND status IN ('pending','streaming')"));query.addBindValue(status);query.addBindValue(partialContent.isNull() ? QStringLiteral("") : partialContent.left(MaxAnswerChars));query.addBindValue(errorCode.left(64));query.addBindValue(nowUtc());query.addBindValue(assistantMessageId);
     if(!query.exec()||query.numRowsAffected()!=1||!recordActivity(db,status==QStringLiteral("interrupted")?QStringLiteral("turn_interrupted"):QStringLiteral("turn_failed"),conversationId,assistantMessageId,{{QStringLiteral("errorCode"),errorCode.left(64)}},error)||!db.commit()){db.rollback();if(error&&error->isEmpty())setError(error,query.lastError().text());return false;}return true;
 }
 
@@ -178,7 +198,7 @@ QVariantList AssistantRepository::approvedMemories(int limit) const
 }
 bool AssistantRepository::createExecutionDraft(const QString& messageId,const QString& objective,const QString& rationale,QString* error) const
 {
-    if(error)error->clear();const QString clean=objective.trimmed();if(clean.isEmpty()||clean.size()>4096||rationale.size()>2048){setError(error,QStringLiteral("The execution draft is outside its bounded format."));return false;}QSqlDatabase db=database();if(!db.transaction()){setError(error,db.lastError().text());return false;}QSqlQuery source(db);source.prepare(QStringLiteral("SELECT conversation_id FROM assistant_messages WHERE id=? AND role='assistant' AND status='completed'"));source.addBindValue(messageId);if(!source.exec()||!source.next()){db.rollback();setError(error,QStringLiteral("A completed assistant answer is required as draft provenance."));return false;}const QString conversationId=source.value(0).toString(),timestamp=nowUtc(),draftId=newId(QStringLiteral("draft"));QSqlQuery insert(db);insert.prepare(QStringLiteral("INSERT INTO execution_drafts(id,conversation_id,message_id,objective,rationale,status,created_at,updated_at) VALUES(?,?,?,?,?,'draft',?,?)"));insert.addBindValue(draftId);insert.addBindValue(conversationId);insert.addBindValue(messageId);insert.addBindValue(clean);insert.addBindValue(rationale.trimmed());insert.addBindValue(timestamp);insert.addBindValue(timestamp);if(!insert.exec()||!recordActivity(db,QStringLiteral("draft_created"),conversationId,draftId,{},error)||!db.commit()){db.rollback();if(error&&error->isEmpty())setError(error,insert.lastError().text());return false;}return true;
+    if(error)error->clear();const QString clean=objective.trimmed();if(clean.isEmpty()||clean.size()>4096||rationale.size()>2048){setError(error,QStringLiteral("The execution draft is outside its bounded format."));return false;}QSqlDatabase db=database();if(!db.transaction()){setError(error,db.lastError().text());return false;}QSqlQuery source(db);source.prepare(QStringLiteral("SELECT conversation_id FROM assistant_messages WHERE id=? AND role='assistant' AND status='completed' AND EXISTS (SELECT 1 FROM assistant_citations WHERE message_id=assistant_messages.id)"));source.addBindValue(messageId);if(!source.exec()||!source.next()){db.rollback();setError(error,QStringLiteral("A completed assistant answer is required as draft provenance."));return false;}const QString conversationId=source.value(0).toString(),timestamp=nowUtc(),draftId=newId(QStringLiteral("draft"));QSqlQuery insert(db);insert.prepare(QStringLiteral("INSERT INTO execution_drafts(id,conversation_id,message_id,objective,rationale,status,created_at,updated_at) VALUES(?,?,?,?,?,'draft',?,?)"));insert.addBindValue(draftId);insert.addBindValue(conversationId);insert.addBindValue(messageId);insert.addBindValue(clean);insert.addBindValue(rationale.trimmed());insert.addBindValue(timestamp);insert.addBindValue(timestamp);if(!insert.exec()||!recordActivity(db,QStringLiteral("draft_created"),conversationId,draftId,{},error)||!db.commit()){db.rollback();if(error&&error->isEmpty())setError(error,insert.lastError().text());return false;}return true;
 }
 QVariantList AssistantRepository::executionDrafts(const QString& conversationId) const
 {
@@ -195,5 +215,32 @@ QVariantList AssistantRepository::conversations() const
 }
 QVariantList AssistantRepository::messages(const QString& conversationId) const
 {
-    QVariantList result;QSqlQuery query(database());query.prepare(QStringLiteral("SELECT id,sequence,role,status,content,provider,model,error_code,created_at,completed_at FROM assistant_messages WHERE conversation_id=? ORDER BY sequence"));query.addBindValue(conversationId);if(!query.exec())return result;while(query.next()){QVariantMap item{{"id",query.value(0)},{"sequence",query.value(1)},{"role",query.value(2)},{"status",query.value(3)},{"content",query.value(4)},{"provider",query.value(5)},{"model",query.value(6)},{"errorCode",query.value(7)},{"createdAt",query.value(8)},{"completedAt",query.value(9)}};QSqlQuery citations(database());citations.prepare(QStringLiteral("SELECT ordinal,file_id,passage_ordinal,title,locator_json,excerpt_sha256 FROM assistant_citations WHERE message_id=? ORDER BY ordinal"));citations.addBindValue(query.value(0));QVariantList values;if(citations.exec())while(citations.next())values<<QVariantMap{{"ordinal",citations.value(0)},{"fileId",citations.value(1)},{"passageOrdinal",citations.value(2)},{"title",citations.value(3)},{"locatorJson",citations.value(4)},{"excerptSha256",citations.value(5)}};item["citations"]=values;result<<item;}return result;
+    QVariantList result;QSqlQuery query(database());query.prepare(QStringLiteral("SELECT m.id,m.sequence,m.role,m.status,m.content,m.provider,m.model,m.error_code,m.created_at,m.completed_at,d.intent,d.route,d.reason,d.external_attempt FROM assistant_messages m LEFT JOIN assistant_turn_details d ON m.id=d.message_id WHERE m.conversation_id=? ORDER BY m.sequence"));query.addBindValue(conversationId);if(!query.exec())return result;while(query.next()){QVariantMap item{{"id",query.value(0)},{"sequence",query.value(1)},{"role",query.value(2)},{"status",query.value(3)},{"content",query.value(4)},{"provider",query.value(5)},{"model",query.value(6)},{"errorCode",query.value(7)},{"createdAt",query.value(8)},{"completedAt",query.value(9)},{"intent",query.value(10)},{"route",query.value(11)},{"routeReason",query.value(12)},{"externalAttempt",query.value(13)}};QSqlQuery citations(database());citations.prepare(QStringLiteral("SELECT ordinal,file_id,passage_ordinal,title,locator_json,excerpt_sha256 FROM assistant_citations WHERE message_id=? ORDER BY ordinal"));citations.addBindValue(query.value(0));QVariantList values;if(citations.exec())while(citations.next())values<<QVariantMap{{"ordinal",citations.value(0)},{"fileId",citations.value(1)},{"passageOrdinal",citations.value(2)},{"title",citations.value(3)},{"locatorJson",citations.value(4)},{"excerptSha256",citations.value(5)}};item["citations"]=values;result<<item;}return result;
+}
+
+QVariantList AssistantRepository::recentHistory(const QString& conversationId) const
+{
+    QVariantList result;
+    if (conversationId.isEmpty()) return result;
+    QSqlQuery query(database());
+    query.prepare(QStringLiteral(R"(
+        SELECT u.content, a.content
+        FROM assistant_messages a
+        JOIN assistant_messages u ON u.conversation_id=a.conversation_id AND u.sequence=a.sequence-1
+        WHERE a.conversation_id=? AND a.role='assistant' AND u.role='user'
+          AND a.status='completed' AND u.status='completed' AND a.model<>'ELLA memory'
+        ORDER BY a.sequence DESC LIMIT 6
+    )"));
+    query.addBindValue(conversationId);
+    if (!query.exec()) return result;
+    qsizetype size = 0;
+    while (query.next()) {
+        const QString user = query.value(0).toString(), answer = query.value(1).toString();
+        if (size + user.size() + answer.size() > 12000) break;
+        if (user.isEmpty() || answer.isEmpty()) continue;
+        result.prepend(QVariantMap{{"role","assistant"},{"text",answer}});
+        result.prepend(QVariantMap{{"role","user"},{"text",user}});
+        size += user.size() + answer.size();
+    }
+    return result;
 }

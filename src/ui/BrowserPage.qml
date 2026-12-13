@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
+import QtQuick.Pdf
 import QtCore
 
 Page {
@@ -25,13 +26,15 @@ Page {
     property string semanticError: ""
     signal requestOpenReader(int fileId, var anchor)
     signal addSources()
+    signal openTab(string tab)
+    property bool searchVisible: initialSearchText.length > 0
     signal importPathsRequested(var paths)
     signal notify(string message, bool undo)
     EllaTokens { id: theme; darkMode: root.darkMode }
-    Settings { id: layoutSettings; category: "LibraryLayout"; property real previewWidth: 355; property bool cards: false }
+    Settings { id: layoutSettings; category: "LibraryLayoutV2"; property real previewWidth: 355; property bool cards: true }
     background: Rectangle { color: theme.bg }
 
-    function focusSearch() { searchField.forceActiveFocus() }
+    function focusSearch() { searchVisible = true; searchField.forceActiveFocus() }
     function refreshLists() { collections = fileListModel.getCollectionPickerOptions(); savedSearches = libraryService.savedSearches() }
     function applySearch() {
         if (!ready) return
@@ -94,14 +97,39 @@ Page {
         anchors.fill: parent; anchors.margins: 28; spacing: 18
         RowLayout {
             Layout.fillWidth: true
-            ColumnLayout {
-                Layout.fillWidth: true; spacing: 6
-                Label { text: root.viewMode === "favorites" ? "Your favorites" : (root.viewMode === "collections" ? "Collections" : "Your library"); font.pixelSize: 30; font.bold: true; color: theme.textPrimary }
-                Label { text: root.viewMode === "favorites" ? "The sources you return to." : "A useful passage is never far away."; color: theme.textSecondary; font.pixelSize: 13 }
-            }
+            Label { text: "Library"; Layout.fillWidth: true; font.pixelSize: 38; font.weight: Font.DemiBold; color: theme.textPrimary }
             EllaButton { tokens: theme; text: "+  Add sources"; tone: "primary"; onClicked: root.addSources() }
         }
         RowLayout {
+            Layout.fillWidth: true
+            spacing: 10
+            Repeater {
+                model: [{key:"library",label:"All sources"}, {key:"favorites",label:"Favorites"}, {key:"collections",label:"Collections"}, {key:"notes",label:"Notes"}]
+                delegate: EllaButton {
+                    id: libraryTab
+                    required property var modelData
+                    tokens: theme; text: modelData.label; font.pixelSize: 16
+                    background: Rectangle {
+                        color: libraryTab.hovered ? theme.panelMuted : "transparent"
+                        radius: 6; border.color: libraryTab.activeFocus ? theme.accent : "transparent"
+                        Rectangle {
+                            anchors.bottom: parent.bottom; width: parent.width
+                            visible: root.viewMode === libraryTab.modelData.key
+                            height: 3; radius: 2; color: theme.accent
+                        }
+                    }
+                    fillColor: "transparent"; borderLine: "transparent"
+                    labelColor: root.viewMode === modelData.key ? theme.accent : theme.textPrimary
+                    onClicked: { if (root.viewMode !== modelData.key) root.openTab(modelData.key) }
+                }
+            }
+            Item { Layout.fillWidth: true }
+            EllaButton { tokens: theme; text: "Filters"; onClicked: root.filtersVisible = !root.filtersVisible }
+            EllaButton { tokens: theme; text: layoutSettings.cards ? "List" : "Grid"; onClicked: layoutSettings.cards = !layoutSettings.cards }
+        }
+        Rectangle { Layout.fillWidth: true; height: 1; color: theme.border }
+        RowLayout {
+            visible: root.searchVisible || root.filtersVisible
             Layout.fillWidth: true; spacing: 10
             EllaTextField {
                 id: searchField; tokens: theme; Layout.fillWidth: true; implicitHeight: 48
@@ -110,7 +138,6 @@ Page {
                 onAccepted: { searchDebounce.stop(); root.applySearch() }
                 Keys.onDownPressed: results.forceActiveFocus()
             }
-            EllaButton { tokens: theme; text: root.filtersVisible ? "Hide filters" : "Filters"; implicitHeight: 48; onClicked: root.filtersVisible = !root.filtersVisible }
             EllaButton { tokens: theme; text: "+ Save"; implicitHeight: 48; enabled: searchField.text.trim() !== ""; onClicked: { savedName.text = searchField.text.trim(); saveSearchDialog.open() } }
             CheckBox { id: meaningSearch; text: semanticSearchService.available ? "Search by meaning" : "Meaning search is optional"; enabled: semanticSearchService.available; Accessible.description: "Combine keyword and local semantic passage rankings"; onToggled: root.applySearch() }
         }
@@ -143,6 +170,7 @@ Page {
             }
         }
         RowLayout {
+            visible: root.filtersVisible || root.viewMode === "collections"
             Layout.fillWidth: true
             Label { text: fileListModel.searching ? "Searching your library…" : String(fileListModel.totalCount) + " sources"; color: theme.textSecondary; font.pixelSize: 12 }
             ComboBox {
@@ -155,13 +183,12 @@ Page {
             EllaButton { tokens: theme; visible: root.viewMode === "collections"; text: "+ Collection"; implicitHeight: 32; onClicked: collectionDialog.open() }
             Item { Layout.fillWidth: true }
             ComboBox { model: ["Recently added", "Name A–Z", "Name Z–A", "Smallest first"]; implicitWidth: 150; Accessible.name: "Sort sources"; onActivated: fileListModel.setSort(currentIndex === 0 ? "indexedAt" : (currentIndex === 3 ? "size" : "name"), currentIndex === 1 || currentIndex === 3) }
-            EllaButton { tokens: theme; text: layoutSettings.cards ? "▤ Rows" : "▦ Cards"; implicitHeight: 36; onClicked: layoutSettings.cards = !layoutSettings.cards }
         }
         SplitView {
             id: split; Layout.fillWidth: true; Layout.fillHeight: true; orientation: Qt.Horizontal
             handle: Rectangle { implicitWidth: 10; color: "transparent"; Rectangle { width: 2; height: 40; anchors.centerIn: parent; radius: 1; color: SplitHandle.hovered ? theme.accent : theme.border } }
             Rectangle {
-                SplitView.fillWidth: true; SplitView.minimumWidth: 310; color: theme.panel; radius: 12; border.color: theme.border
+                SplitView.fillWidth: true; SplitView.minimumWidth: 300; color: "transparent"; radius: 12
                 ListView {
                     id: results; visible: !layoutSettings.cards
                     anchors.fill: parent; anchors.margins: 6; clip: true; spacing: 3; model: fileListModel
@@ -201,7 +228,7 @@ Page {
                 }
                 GridView {
                     visible: layoutSettings.cards; anchors.fill: parent; anchors.margins: 8; clip: true
-                    cellWidth: Math.max(180, Math.floor(width / Math.max(1, Math.floor(width / 205)))); cellHeight: 195
+                    cellWidth: Math.floor(width / (width >= 770 ? 3 : width >= 480 ? 2 : 1)); cellHeight: Math.min(298, Math.round(cellWidth * 0.81))
                     model: fileListModel
                     ScrollBar.vertical: ScrollBar { }
                     onAtYEndChanged: { if (atYEnd && fileListModel.hasMore && !fileListModel.searching) fileListModel.loadMore() }
@@ -213,15 +240,60 @@ Page {
                         required property string searchSnippet
                         required property string searchMatchReason
                         required property var searchAnchor
-                        width: GridView.view.cellWidth - 8; height: 186
+                        width: GridView.view.cellWidth - 12; height: GridView.view.cellHeight - 12
                         background: Rectangle { radius: 10; color: root.selectedFileId === fileId ? theme.accentSoft : theme.panelSoft; border.color: parent.activeFocus ? theme.accent : theme.border }
                         contentItem: ColumnLayout {
                             Rectangle {
-                                Layout.fillWidth: true; Layout.fillHeight: true; radius: 6; color: theme.panelMuted
-                                Image { anchors.fill: parent; anchors.margins: 4; source: mimeType.startsWith("image/") ? fileListModel.fileUrlById(fileId) : ""; fillMode: Image.PreserveAspectFit; asynchronous: true; sourceSize.width: 300; sourceSize.height: 160 }
-                                Label { visible: !mimeType.startsWith("image/"); anchors.centerIn: parent; text: extension.replace(".", "").toUpperCase(); color: theme.accent; font.pixelSize: 25; font.bold: true }
+                                Layout.fillWidth: true; Layout.fillHeight: true; radius: 6; color: theme.panelMuted; clip: true
+                                Image {
+                                    id: imagePreview
+                                    anchors.fill: parent
+                                    source: mimeType.startsWith("image/") ? fileListModel.fileUrlById(fileId) : ""
+                                    fillMode: Image.PreserveAspectCrop
+                                    asynchronous: true
+                                    sourceSize.width: 360
+                                    sourceSize.height: 236
+                                }
+                                Label {
+                                    visible: imagePreview.status !== Image.Ready && !(pdfPreview.item && pdfPreview.item.ready)
+                                    anchors.centerIn: parent
+                                    text: extension.replace(".", "").toUpperCase() || "FILE"
+                                    color: theme.accent
+                                    font.pixelSize: 25
+                                    font.bold: true
+                                }
+                                Loader {
+                                    id: pdfPreview
+                                    anchors.fill: parent
+                                    active: mimeType === "application/pdf"
+                                    sourceComponent: Item {
+                                        readonly property bool ready: pdfThumbnail.status === Image.Ready
+                                        PdfDocument { id: previewDocument; source: fileListModel.fileUrlById(fileId) }
+                                        PdfPageImage {
+                                            id: pdfThumbnail
+                                            anchors.fill: parent
+                                            document: previewDocument
+                                            currentFrame: 0
+                                            fillMode: Image.PreserveAspectCrop
+                                            sourceSize.width: Math.round(width)
+                                            asynchronous: true
+                                        }
+                                    }
+                                }
                             }
-                            Label { Layout.fillWidth: true; text: name; color: theme.textPrimary; maximumLineCount: 2; wrapMode: Text.WordWrap; elide: Text.ElideRight; font.pixelSize: 12 }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Label { Layout.fillWidth: true; text: name; color: theme.textPrimary; font.pixelSize: 17; font.weight: Font.DemiBold; elide: Text.ElideRight }
+                                    Label { text: extension.replace(".", "").toUpperCase() || "Source"; color: theme.textSecondary; font.pixelSize: 13 }
+                                }
+                                EllaButton {
+                                    tokens: theme; text: "..."; Accessible.name: "Source options for " + name
+                                    fillColor: "transparent"; borderLine: "transparent"
+                                    onClicked: root.selectFile(fileId, searchSnippet, searchMatchReason, searchAnchor)
+                                }
+                            }
                         }
                         onClicked: root.selectFile(fileId, searchSnippet, searchMatchReason, searchAnchor)
                         onDoubleClicked: { root.selectFile(fileId, searchSnippet, searchMatchReason, searchAnchor); root.openSelection() }
@@ -236,7 +308,7 @@ Page {
                 }
             }
             Rectangle {
-                id: previewPane; SplitView.preferredWidth: layoutSettings.previewWidth; SplitView.minimumWidth: 265; SplitView.maximumWidth: 600
+                id: previewPane; visible: root.selectedFileId >= 0; SplitView.preferredWidth: layoutSettings.previewWidth; SplitView.minimumWidth: 265; SplitView.maximumWidth: 600
                 color: theme.panel; border.color: theme.border; radius: 12
                 onWidthChanged: { if (split.resizing) layoutSettings.previewWidth = width }
                 ScrollView {
@@ -248,6 +320,7 @@ Page {
                         Label { visible: root.selectedFileId < 0; text: "Read a matching passage, keep a favorite or open the original. Your files stay exactly where they belong."; color: theme.textSecondary; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                         ColumnLayout {
                             visible: root.selectedFileId >= 0; Layout.fillWidth: true; spacing: 16
+                            EllaButton { tokens: theme; text: "Close preview"; onClicked: root.selectedFileId = -1 }
                             Label { text: root.selectedDetails.name || ""; color: theme.textPrimary; font.pixelSize: 23; font.bold: true; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                             Label { text: root.selectedDetails.path || ""; color: theme.textMuted; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
                             RowLayout {

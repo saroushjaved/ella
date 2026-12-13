@@ -8,6 +8,25 @@ class AssistantServiceTests:public QObject {
  QVariantList contexts()const{return {QVariantMap{{"id","excerpt-1"},{"file_id",1},{"passage_ordinal",0},{"title","Source"},{"text","Grounded text"},{"sha256",QString(64,'a')}}};}
  QVariantList memories()const{return {QVariantMap{{"id","memory-1"},{"category","preference"},{"text","Use citations"}}};}
 private slots:
+ void recoversAfterStall_data() {
+     QTest::addColumn<QString>("scenario");
+     QTest::addColumn<QString>("partial");
+     QTest::newRow("before first chunk") << QString("timeout") << QString();
+     QTest::newRow("after first chunk") << QString("idle_timeout") << QString("This is a ");
+ }
+ void recoversAfterStall() {
+     QFETCH(QString, scenario);
+     QFETCH(QString, partial);
+     AssistantService service;
+     QTRY_VERIFY_WITH_TIMEOUT(service.available(), 3000);
+     QVERIFY(service.sendPrompt("Stall", contexts(), {}, scenario));
+     QTRY_COMPARE_WITH_TIMEOUT(service.requestState(), QString("failed"), 3500);
+     QCOMPARE(service.answerText(), partial);
+     QTRY_VERIFY_WITH_TIMEOUT(service.available(), 3000);
+     QVERIFY(service.sendPrompt("Retry", contexts()));
+     QTRY_COMPARE_WITH_TIMEOUT(service.requestState(), QString("succeeded"), 3000);
+     QCOMPARE(service.answerText(), QString("This is a deterministic cited assistant answer."));
+ }
  void successStreamsAndValidatesCitation(){AssistantService service;QTRY_VERIFY_WITH_TIMEOUT(service.available(),3000);QVERIFY(service.sendPrompt("What is grounded?",contexts(),memories(),"success"));QTRY_COMPARE_WITH_TIMEOUT(service.requestState(),QString("succeeded"),3000);QCOMPARE(service.answerText(),QString("This is a deterministic cited assistant answer."));QCOMPARE(service.citations().first().toMap().value("excerptId").toString(),QString("excerpt-1"));}
  void cancellationIsTerminal(){AssistantService service;QTRY_VERIFY_WITH_TIMEOUT(service.available(),3000);QVERIFY(service.sendPrompt("Cancel",contexts(),{},"cancellation"));service.cancel();service.cancel();QTRY_COMPARE_WITH_TIMEOUT(service.requestState(),QString("cancelled"),3000);}
  void failureTimeoutMalformedAndDisconnect(){for(const QString scenario:QStringList{"failure","timeout","malformed","disconnect"}){AssistantService service;QTRY_VERIFY_WITH_TIMEOUT(service.available(),3000);QVERIFY(service.sendPrompt("Test",contexts(),{},scenario));QTRY_COMPARE_WITH_TIMEOUT(service.requestState(),QString("failed"),3000);}}

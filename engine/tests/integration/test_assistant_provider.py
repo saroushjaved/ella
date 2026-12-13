@@ -36,8 +36,11 @@ def test_local_is_loopback_only_and_carries_no_credentials():
 
 
 def test_cloud_uses_fixed_destination_and_explicit_key():
-    transport=Transport(cloud_response()); provider=ResponsesAssistantProvider("gpt-6-astra","secret",transport)
-    assert provider.complete("Question",CONTEXT,[]).provider=="cloud"
+    transport=Transport(cloud_response(json.dumps({"answer":"Hello","citations":[]}))); provider=ResponsesAssistantProvider("gpt-6-astra","secret",transport)
+    with pytest.raises(AssistantProviderError, match="private_cloud_turn"):
+        provider.complete("Question", CONTEXT, MEMORY)
+    assert transport.calls == []
+    assert provider.complete("Question", [], []).provider=="cloud"
     url,values=transport.calls[0]; assert url==ResponsesAssistantProvider.URL
     assert values["headers"]["Authorization"]=="Bearer secret"
 

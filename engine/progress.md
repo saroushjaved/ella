@@ -1179,3 +1179,8 @@ and eligible nine-trial cohort unverified. No architecture deviation required.
 
 Final historical recheck exited 0 in 0.734 seconds; logs/m46-accounting-final-audit-20261115T1401231542352Z.json. All historical pins/artifact maps unchanged; source still 4af7a64f84acb6de42a911c660bddfc675983a745915419945cab08c594fd81c.
 Evidence index: logs/m46-accounting-evidence-20261115T140154124624Z.json (file hashes, exact validation records and final git status).
+
+## ELLA Phase 1
+
+- Added negotiated conversation options and isolated local history in the desktop assistant protocol. Retained strict grounding for Library answers. Restricted remote delegation to eligible standalone turns and added local fallback after Hybrid failure.
+- Synthetic desktop integration passed both managed Qwen and signed-in Astra Hybrid. Qwen covered a greeting and a cited Library answer. Hybrid checked planning, drafting and review of one standalone question.

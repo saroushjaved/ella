@@ -105,11 +105,17 @@ qt_add_qml_module(appSecondBrain
         src/ui/BrowserPage.qml
         src/ui/ReaderPage.qml
         src/ui/HomePage.qml
+        src/ui/DuskHome.qml
         src/ui/MediaPreviewPanel.qml
         src/ui/ExecutionPage.qml
         src/ui/AssistantPage.qml
     RESOURCES
         src/ui/assets/ASSET_MANIFEST.md
+        src/ui/assets/botanical-orb.png
+        src/ui/assets/fonts/Lora.ttf
+        src/ui/assets/fonts/Inter.ttf
+        src/ui/assets/fonts/Lora-OFL.txt
+        src/ui/assets/fonts/Inter-OFL.txt
         packaging/assets/ella_icon.ico
         src/ui/assets/ella_icon_256.png
         src/ui/assets/vendor/search.svg

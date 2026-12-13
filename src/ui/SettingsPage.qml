@@ -11,8 +11,18 @@ Page {
     property var watched: []
     property var engineConfig: ({})
     property var assistantConfig: ({})
-    signal darkModeRequested(bool value)
+    property string initialCategory: "appearance"
+    property string category: initialCategory
+    property string themeMode: "dark"
+    property int bodySize: 15
+    property bool compact: false
+    property bool showRecentChats: true
+    signal themeRequested(string mode)
+    signal bodySizeRequested(int size)
+    signal compactRequested(bool compact)
+    signal recentChatsRequested(bool show)
     signal reducedMotionRequested(bool value)
+    signal openMemory()
     signal addSources()
     signal notify(string message)
     EllaTokens { id: theme; darkMode: root.darkMode; reducedMotion: root.reducedMotion }
@@ -88,32 +98,154 @@ Page {
         onAccepted: if (!componentManager.useLocalPath(componentId, selectedFile)) root.notify(componentManager.lastError)
     }
 
-    ScrollView {
+    ColumnLayout {
         anchors.fill: parent
-        contentWidth: availableWidth
-        ColumnLayout {
-            width: parent.width
-            spacing: 20
-            anchors.margins: 28
-            Item { Layout.preferredHeight: 8 }
-            Label { text: "Settings"; font.pixelSize: 30; font.bold: true; color: theme.textPrimary }
-            Label { text: "Your library stays local. Choose what ELLA stores and which optional tools it may use."; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.textSecondary }
+        anchors.leftMargin: 30; anchors.rightMargin: 30
+        anchors.bottomMargin: 22
+        spacing: 22
 
-            SettingsCard {
-                title: "Appearance"
-                RowLayout {
-                    Layout.fillWidth: true
-                    Label { text: "Dark theme"; Layout.fillWidth: true; color: theme.textPrimary }
-                    Switch { checked: root.darkMode; Accessible.name: "Dark theme"; onToggled: root.darkModeRequested(checked) }
+        Label { text: "Settings"; font.pixelSize: 37; font.weight: Font.DemiBold; color: theme.textPrimary }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: 30
+            ScrollView {
+                Layout.preferredWidth: root.width < 750 ? 140 : 200
+                Layout.fillHeight: true
+                contentWidth: availableWidth
+                clip: true
+                ColumnLayout {
+                    width: parent.width
+                    spacing: 3
+                    Repeater {
+                        model: [
+                            {key:"general",label:"General"}, {key:"appearance",label:"Appearance"},
+                            {key:"models",label:"AI & Models"}, {key:"intelligence",label:"Assistant preferences"}, {key:"automations",label:"Automations"},
+                            {key:"integrations",label:"Integrations"}, {key:"storage",label:"Storage & Privacy"},
+                            {key:"advanced",label:"Advanced"}, {key:"about",label:"About ELLA"}
+                        ]
+                        delegate: ItemDelegate {
+                            id: categoryButton
+                            required property var modelData
+                            Layout.fillWidth: true; implicitHeight: 44
+                            font.pixelSize: 16
+                            contentItem: Label {
+                                text: categoryButton.modelData.label
+                                textFormat: Text.PlainText
+                                font: categoryButton.font
+                                color: theme.textPrimary
+                                verticalAlignment: Text.AlignVCenter
+                                elide: Text.ElideRight
+                            }
+                            background: Rectangle {
+                                radius: 9
+                                color: root.category === categoryButton.modelData.key ? theme.accentSoft : (categoryButton.hovered ? theme.panelMuted : "transparent")
+                                border.color: categoryButton.activeFocus ? theme.accent : "transparent"
+                            }
+                            onClicked: root.category = modelData.key
+                        }
+                    }
                 }
+            }
+            Rectangle { width: 1; Layout.fillHeight: true; color: theme.border }
+    ScrollView {
+        id: settingsScroll
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        bottomPadding: 12
+        contentWidth: availableWidth
+        clip: true
+        ColumnLayout {
+            width: settingsScroll.availableWidth
+            spacing: 20
+            SettingsCard {
+                visible: root.category === "general"
+                title: "General"
+                Label { text: "Soroush"; font.pixelSize: 18; color: theme.textPrimary }
+                Label { text: "Personal workspace"; color: theme.textSecondary }
+            }
+
+            ColumnLayout {
+                visible: root.category === "appearance"
+                Layout.fillWidth: true
+                spacing: 18
+                Label { text: "Appearance"; font.pixelSize: 34; font.weight: Font.DemiBold; color: theme.textPrimary }
+                Label { text: "Theme"; font.pixelSize: 21; font.weight: Font.DemiBold; color: theme.textPrimary }
                 RowLayout {
                     Layout.fillWidth: true
-                    Label { text: "Reduce animation"; Layout.fillWidth: true; color: theme.textPrimary }
-                    Switch { checked: root.reducedMotion; Accessible.name: "Reduce animation"; onToggled: root.reducedMotionRequested(checked) }
+                    spacing: 14
+                    Repeater {
+                        model: [{key:"dark", label:"Botanical Dusk"}, {key:"light", label:"Light"}, {key:"system", label:"System"}]
+                        delegate: ItemDelegate {
+                            id: themeChoice
+                            required property var modelData
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 1
+                            implicitHeight: 144
+                            Accessible.name: modelData.label
+                            leftPadding: 0; rightPadding: 0
+                            background: Item {}
+                            contentItem: ColumnLayout {
+                                Rectangle {
+                                    Layout.fillWidth: true; Layout.fillHeight: true
+                                    clip: true; radius: 12
+                                    color: themeChoice.modelData.key === "dark" ? "#251626" : "#f4ede6"
+                                    Rectangle {
+                                        visible: themeChoice.modelData.key === "system"
+                                        x: parent.width * 0.51; y: 3
+                                        width: parent.width * 0.49 - 3; height: parent.height - 6
+                                        radius: 8; color: "#251626"
+                                    }
+                                    Rectangle {
+                                        visible: root.themeMode === themeChoice.modelData.key
+                                        anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 8
+                                        width: 22; height: 22; radius: 11; color: theme.accent
+                                        Label { anchors.centerIn: parent; text: "✓"; color: "#27121f"; font.bold: true }
+                                    }
+                                    border.width: 2
+                                    border.color: themeChoice.activeFocus || root.themeMode === themeChoice.modelData.key ? theme.accent : theme.border
+                                    Rectangle {
+                                        x: 8; y: 8; width: parent.width * 0.28; height: parent.height - 16; radius: 6
+                                        color: themeChoice.modelData.key === "dark" ? "#322034" : "#ded0d3"
+                                    }
+                                    Column {
+                                        x: parent.width * 0.36; y: 23; width: parent.width * 0.52; spacing: 9
+                                        Repeater {
+                                            model: [0.93, 0.72, 0.84]
+                                            Rectangle {
+                                                required property real modelData
+                                                width: parent.width * modelData; height: 7; radius: 3
+                                                color: themeChoice.modelData.key === "light" ? "#cebbc6" : "#72495f"
+                                            }
+                                        }
+                                    }
+                                }
+                                Label { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; text: themeChoice.modelData.label; font.pixelSize: 15; color: theme.textPrimary }
+                            }
+                            onClicked: root.themeRequested(modelData.key)
+                        }
+                    }
+                }
+                PreferenceRow {
+                    label: "Text size"
+                    editor: ComboBox { model: ["Small", "Medium", "Large"]; currentIndex: root.bodySize === 13 ? 0 : root.bodySize === 17 ? 2 : 1; onActivated: root.bodySizeRequested([13,15,17][currentIndex]) }
+                }
+                PreferenceRow {
+                    label: "Interface density"
+                    editor: ComboBox { model: ["Comfortable", "Compact"]; currentIndex: root.compact ? 1 : 0; onActivated: root.compactRequested(currentIndex === 1) }
+                }
+                PreferenceRow {
+                    label: "Reduce motion"
+                    editor: DuskSwitch { checked: root.reducedMotion; Accessible.name: "Reduce motion"; onToggled: root.reducedMotionRequested(checked) }
+                }
+                PreferenceRow {
+                    label: "Show recent chats"
+                    editor: DuskSwitch { checked: root.showRecentChats; Accessible.name: "Show recent chats"; onToggled: root.recentChatsRequested(checked) }
                 }
             }
 
             SettingsCard {
+                visible: root.category === "automations"
                 title: "Watched folders"
                 Label { visible: root.watched.length === 0; text: "No watched folders yet. Add a folder and ELLA will keep it current every 15 minutes."; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.textSecondary }
                 Repeater {
@@ -136,6 +268,7 @@ Page {
             }
 
             SettingsCard {
+                visible: root.category === "storage"
                 title: "Storage and ownership"
                 Label { text: "Database  " + root.bytes(root.storage.databaseBytes) + "    Preview cache  " + root.bytes(root.storage.cacheBytes) + "    Notes  " + root.bytes(root.storage.notesBytes) + "    Components  " + root.bytes(root.storage.componentBytes); Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.textSecondary }
                 Label { text: "Backups include catalog metadata, notes, annotations, tags, saved searches, and watched-folder settings. Original source files are never copied."; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.textSecondary; font.pixelSize: 12 }
@@ -152,12 +285,77 @@ Page {
             }
 
             SettingsCard {
+                visible: root.category === "intelligence"
+                title: "Assistant preferences"
+                EllaTextField {
+                    id: displayNameField
+                    tokens: theme
+                    Layout.fillWidth: true
+                    text: assistantCoordinator.preferences.displayName
+                    maximumLength: 64
+                    placeholderText: "Display name"
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Label { text: "Tone"; Layout.fillWidth: true }
+                    ComboBox { id: toneChoice; model: ["warm","formal","direct"]; currentIndex: model.indexOf(assistantCoordinator.preferences.tone) }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Label { text: "Answer length"; Layout.fillWidth: true }
+                    ComboBox { id: lengthChoice; model: ["balanced","short","detailed"]; currentIndex: model.indexOf(assistantCoordinator.preferences.length) }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Label { text: "Language"; Layout.fillWidth: true }
+                    ComboBox { id: languageChoice; model: ["auto","en","fa"]; currentIndex: model.indexOf(assistantCoordinator.preferences.language) }
+                }
+                RowLayout {
+                    visible: root.assistantConfig.mode === "hybrid"
+                    Layout.fillWidth: true
+                    Label { text: "Hybrid routing"; Layout.fillWidth: true }
+                    ComboBox { id: routeChoice; model: ["auto","local","hybrid"]; currentIndex: model.indexOf(assistantCoordinator.preferences.route) }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: "Hybrid can send eligible standalone questions and drafts for review. Library sources, memories and chat history stay local."
+                }
+                RowLayout {
+                    EllaButton {
+                        tokens: theme; text: "Save preferences"; tone: "primary"
+                        onClicked: {
+                            const ok = assistantCoordinator.savePreferences({
+                                displayName: displayNameField.text.trim(), tone: toneChoice.currentText,
+                                length: lengthChoice.currentText, language: languageChoice.currentText,
+                                route: routeChoice.currentText
+                            })
+                            root.notify(ok ? "Preferences saved" : assistantCoordinator.status)
+                        }
+                    }
+                    EllaButton {
+                        tokens: theme; text: "Reset"
+                        onClicked: {
+                            assistantCoordinator.savePreferences({displayName:"Soroush", tone:"warm", length:"balanced", language:"auto", route:"auto"})
+                            displayNameField.text = "Soroush"
+                            toneChoice.currentIndex = 0; lengthChoice.currentIndex = 0
+                            languageChoice.currentIndex = 0; routeChoice.currentIndex = 0
+                        }
+                    }
+                    EllaButton { tokens: theme; text: "Review memory"; onClicked: root.openMemory() }
+                }
+            }
+
+            SettingsCard {
+                visible: root.category === "models"
                 title: "Assistant provider"
-                Label { text: "Inference is off until you explicitly choose a provider. Local endpoints must be loopback-only; cloud uses the fixed Responses destination and stores the key with Windows credential protection."; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.textSecondary }
-                Label { text: "Current mode: " + String(root.assistantConfig.mode || "simulation") + (root.assistantConfig.model ? " · " + root.assistantConfig.model : ""); Layout.fillWidth: true; elide: Text.ElideRight; color: theme.textPrimary; font.bold: true }
+                Label { text: "Choose where ELLA processes your questions. You can switch back to local processing at any time."; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.textSecondary }
+                Label { text: "Current mode: " + String(root.assistantConfig.mode || "simulation") + (root.assistantConfig.model ? " · " + root.assistantConfig.model : "") + ((root.assistantConfig.mode === "hybrid" || root.assistantConfig.mode === "managed") && root.assistantConfig.workerDevice ? " · " + root.assistantConfig.workerDevice : ""); Layout.fillWidth: true; elide: Text.ElideRight; color: theme.textPrimary; font.bold: true }
                 TabBar { id: assistantMode; Layout.fillWidth: true
-                    TabButton { text: "Local model" }
-                    TabButton { text: "Cloud" }
+                    currentIndex: root.assistantConfig.mode === "cloud" ? 1 : (root.assistantConfig.mode === "local" ? 0 : 2)
+                    ProviderTab { text: "Local model" }
+                    ProviderTab { text: "Cloud" }
+                    ProviderTab { text: "Qwen + Astra" }
                 }
                 StackLayout { Layout.fillWidth: true; currentIndex: assistantMode.currentIndex
                     ColumnLayout { spacing: 10
@@ -172,6 +370,28 @@ Page {
                         EllaTextField { id: cloudAssistantKey; tokens: theme; Layout.fillWidth: true; echoMode: TextInput.Password; placeholderText: root.assistantConfig.cloudCredentialStored ? "Protected credential stored — enter to replace" : "API key" }
                         EllaButton { tokens: theme; text: root.assistantConfig.cloudCredentialStored ? "Replace cloud credential" : "Save cloud provider"; tone: "primary"; onClicked: { const ok = assistantService.configureCloud(cloudAssistantModel.text, cloudAssistantKey.text); if (ok) cloudAssistantKey.clear(); root.notify(ok ? "Cloud assistant provider saved." : assistantService.statusMessage) } }
                     }
+                    ColumnLayout {
+                        spacing: 10
+                        Label {
+                            Layout.fillWidth: true
+                            text: "Qwen runs on this PC. Hybrid uses your Codex ChatGPT sign-in for GPT-6.3 Astra to plan and review. Questions and local drafts go to Astra. Drafts may summarize private information. Source documents and memory records stay on this PC."
+                            wrapMode: Text.WordWrap
+                            color: theme.textSecondary
+                        }
+                        EllaButton {
+                            tokens: theme
+                            text: "Use Hybrid and share questions and drafts"
+                            tone: "primary"
+                            enabled: !assistantService.active
+                            onClicked: root.notify(assistantService.configureManaged(true) ? "Hybrid enabled." : assistantService.statusMessage)
+                        }
+                        EllaButton {
+                            tokens: theme
+                            text: "Use Qwen locally only"
+                            enabled: !assistantService.active
+                            onClicked: root.notify(assistantService.configureManaged(false) ? "Local Qwen enabled." : assistantService.statusMessage)
+                        }
+                    }
                 }
                 Flow { Layout.fillWidth: true; spacing: 8
                     EllaButton { tokens: theme; text: "Reconnect configured provider"; enabled: !assistantService.simulationMode; onClicked: assistantService.reconnect() }
@@ -181,6 +401,7 @@ Page {
             }
 
             SettingsCard {
+                visible: root.category === "integrations"
                 title: "Optional capabilities"
                 Label { text: "The core app remains useful without downloads. Install components only when you need OCR, transcription, faithful Office rendering, media playback, or meaning-based search."; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.textSecondary }
                 Repeater {
@@ -213,12 +434,14 @@ Page {
             }
 
             SettingsCard {
+                visible: root.category === "about"
                 title: "About and updates"
                 Label { text: "ELLA " + String(fileListModel.releaseMetadata().version || "1.0") + " · " + String(fileListModel.releaseMetadata().channel || "preview"); color: theme.textPrimary }
                 Label { text: "Open source under Apache-2.0. Update checks are manual and open the verified GitHub Releases page."; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.textSecondary }
                 EllaButton { tokens: theme; text: "Check releases…"; onClicked: workspaceService.openReleasePage() }
             }
             SettingsCard {
+                visible: root.category === "advanced"
                 title: "Local execution engine"
                 Label { text: "Simulation remains the default. Real mode connects only to one existing LocalForge project through its current-user authenticated pipe."; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.textSecondary }
                 Label { text: "Mode: " + (executionService.simulationMode ? "simulation" : "real") + " · Endpoint: " + executionService.connectionState + " · Conductor: " + executionService.conductorState; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.textPrimary }
@@ -250,6 +473,60 @@ Page {
                 Label { text: "ELLA launches only the fixed LocalForge conductor module with these validated paths. It never accepts a shell command, creates a project, or changes a plan from this screen."; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.textMuted; font.pixelSize: 11 }
             }
             Item { Layout.preferredHeight: 20 }
+        }
+    }
+
+        }
+    }
+
+    component DuskSwitch: Switch {
+        id: toggle
+        indicator: Rectangle {
+            x: toggle.leftPadding
+            y: (toggle.height - height) / 2
+            implicitWidth: 52; implicitHeight: 28
+            radius: 14
+            color: toggle.checked ? theme.accent : theme.panelMuted
+            border.color: toggle.activeFocus ? theme.textPrimary : "transparent"
+            Rectangle {
+                x: toggle.checked ? parent.width - width - 4 : 4
+                anchors.verticalCenter: parent.verticalCenter
+                width: 20; height: 20; radius: 10
+                color: "#fff5e8"
+            }
+        }
+    }
+
+    component PreferenceRow: ColumnLayout {
+        id: preference
+        required property string label
+        property Item editor
+        onEditorChanged: if (editor) editor.parent = preferenceBody
+        Layout.fillWidth: true
+        spacing: 8
+        Rectangle { Layout.fillWidth: true; height: 1; color: theme.border }
+        RowLayout {
+            id: preferenceBody
+            Layout.fillWidth: true
+            Label { Layout.fillWidth: true; text: preference.label; color: theme.textPrimary; font.pixelSize: 17 }
+        }
+    }
+
+    component ProviderTab: TabButton {
+        id: providerTab
+        hoverEnabled: true
+        implicitHeight: 40
+        background: Rectangle {
+            radius: 9
+            color: providerTab.checked ? theme.accentSoft : providerTab.hovered ? theme.panelMuted : theme.panelSoft
+            border.color: providerTab.activeFocus ? theme.accent : theme.border
+        }
+        contentItem: Label {
+            text: providerTab.text
+            color: providerTab.checked ? theme.accent : theme.textPrimary
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
         }
     }
 
