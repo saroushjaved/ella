@@ -1,0 +1,7 @@
+# Linux-specific wheels; Windows runtime images remain immutable.
+pytest==8.3.5
+ruff==0.16.8
+fastapi==0.143.0
+httpx==0.28.1
+pydantic==2.14.0
+jinja2==3.1.6

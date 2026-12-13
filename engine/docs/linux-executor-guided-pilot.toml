@@ -1,0 +1,17 @@
+# Prepared for one explicitly authorized M11 recovery pilot. Not run automatically.
+[sandbox]
+required = true
+network_enabled = false
+backend = "linux_docker"
+
+[supervisor]
+provider = "codex_subscription"
+automatic = true
+require_project_opt_in = true
+codex_command = 'D:/003-Work/007-Agentic_Handler/.tools/codex-0.156.1/package/vendor/x86_64-pc-windows-msvc/bin/codex.exe'
+max_guided_repairs_per_task = 1
+max_calls_per_project = 6
+max_input_tokens_per_call = 20000
+max_output_tokens_per_call = 3000
+max_project_cost_usd = 3.0
+max_global_cost_usd_per_day = 10.0

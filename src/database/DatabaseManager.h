@@ -6,6 +6,7 @@
 class DatabaseManager
 {
 public:
+    static constexpr int schemaVersion = 4;
     static DatabaseManager& instance();
 
     bool initialize();

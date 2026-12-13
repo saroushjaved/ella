@@ -30,7 +30,7 @@ Button {
     }
     property color labelColor: {
         if (tone === "primary")
-            return tokens.darkMode ? "#102b23" : "#ffffff"
+            return tokens.darkMode ? "#27121f" : "#ffffff"
         if (tone === "success")
             return tokens.successText
         if (tone === "danger")

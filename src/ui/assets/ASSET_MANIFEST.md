@@ -83,3 +83,8 @@
 - Replace placeholder SVG files with final branded artwork while preserving file names to avoid code changes.
 - If replacing with raster images, keep dimensions roughly equivalent to avoid layout shifts.
 - Keep any replacement assets vendored locally and update this manifest with source URL and license details.
+
+## Botanical Dusk
+
+- The botanical orb is original artwork generated with OpenAI ImageGen for this project.
+- [Lora](https://github.com/google/fonts/tree/main/ofl/lora) and [Inter](https://github.com/google/fonts/tree/main/ofl/inter) ship with their SIL Open Font License notices in the fonts directory.

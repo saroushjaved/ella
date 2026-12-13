@@ -1,0 +1,212 @@
+{
+  "benchmark_id": "url_shortener",
+  "canonical_task_ids": [
+    "f4c13a0b-87c6-4283-93d4-a53dd0d36a14",
+    "e44e25ef-a67c-4aab-b1ca-0341351650d9",
+    "d8d12f97-9fb5-4b51-83ba-050e8dfcedc2",
+    "f6a1b71e-9666-448f-b4f0-e135d6569f6b",
+    "0084bd24-085c-4e59-b6cf-6876a1366131",
+    "f5894312-dc7c-4ae1-92d9-9b620a686305",
+    "2d279027-0c10-4d22-ae99-9f918938fb14",
+    "4e69dff7-971d-4fdd-a06c-93938a50fa28",
+    "00f532fb-c27e-4ec4-b19a-a05f5485244b",
+    "5870259a-a1e2-4045-8a4e-57a5dd7139cb"
+  ],
+  "initial_files": {
+    ".ruff.toml": "[lint.isort]\nknown-first-party = [\"src\"]\n",
+    "README.md": "Build an authenticated SQLite FastAPI URL shortener with safe HTTP redirects, deterministic codes, rate limits and integration/security checks.\n\nAcceptance contracts in validation are immutable. Implement only the specified task paths. Use the protected task check.\n",
+    "pytest.ini": "[pytest]\ntestpaths = tests\n",
+    "tests/test_baseline.py": "def test_baseline():\n    assert True\n",
+    "validation/test_api.py": "from fastapi.testclient import TestClient\n\nfrom src.shortener.api import *\n\n\ndef test_contract(tmp_path):\n    client = TestClient(create_app(str(tmp_path / 'db'), 'secret-token'))\n    assert client.post('/links', json={'url': 'https://example.com'}).status_code == 401\n    result = client.post('/links', json={'url': 'https://example.com'}, headers={'Authorization': 'Bearer secret-token'})\n    assert result.status_code == 201\n    code = result.json()['code']\n    redirect = client.get('/' + code, follow_redirects=False)\n    assert redirect.status_code == 307 and redirect.headers['location'] == 'https://example.com'\n    assert client.get('/missing').status_code == 404\n",
+    "validation/test_auth.py": "import pytest\n\nfrom src.shortener.auth import *\n\n\ndef test_contract(tmp_path):\n    assert authorize('secret-token', 'secret-token') is None\n    for token in ('', 'wrong'):\n        with pytest.raises(ValueError):\n            authorize(token, 'secret-token')\n",
+    "validation/test_codes.py": "import pytest\n\nfrom src.shortener.codes import *\n\n\ndef test_contract(tmp_path):\n    assert encode(0) == '0'\n    assert encode(61) == 'Z'\n    assert encode(62) == '10'\n    with pytest.raises(ValueError):\n        encode(-1)\n",
+    "validation/test_database.py": "from src.shortener.database import *\n\n\ndef test_contract(tmp_path):\n    conn = connect(tmp_path / 'links.db')\n    conn.execute('INSERT INTO links(url, owner) VALUES (?, ?)', ('https://example.com', 'owner'))\n    conn.commit()\n    assert conn.execute('SELECT url FROM links').fetchone()['url'] == 'https://example.com'\n    conn.close()\n",
+    "validation/test_limits.py": "from src.shortener.limits import *\n\n\ndef test_contract(tmp_path):\n    now = [0.0]\n    limiter = Limiter(2, 10, lambda: now[0])\n    assert limiter.allow('a') and limiter.allow('a')\n    assert not limiter.allow('a')\n    assert limiter.allow('b')\n    now[0] = 10\n    assert limiter.allow('a')\n",
+    "validation/test_models.py": "import pytest\n\nfrom src.shortener.models import *\n\n\ndef test_contract(tmp_path):\n    assert LinkCreate(url='https://example.com').url == 'https://example.com'\n    assert LinkOut(code='1', url='https://example.com').code == '1'\n    with pytest.raises(ValueError):\n        LinkCreate(url='javascript:x')\n",
+    "validation/test_repository.py": "import pytest\n\nfrom src.shortener.repository import *\n\n\ndef test_contract(tmp_path):\n    from src.shortener.database import connect\n    store = Store(connect(tmp_path / 'db'))\n    code = store.create('https://example.com', 'alice')\n    assert store.resolve(code) == 'https://example.com'\n    assert store.list_owner('alice') == [{'code': code, 'url': 'https://example.com'}]\n    assert store.list_owner('bob') == []\n    with pytest.raises(KeyError):\n        store.resolve('not-found')\n",
+    "validation/test_security.py": "import pytest\n\nfrom src.shortener.security import *\n\n\ndef test_contract(tmp_path):\n    assert safe_redirect('https://example.com/a') == 'https://example.com/a'\n    for value in ('javascript:x', 'https://example.com/%0D%0Aevil'):\n        with pytest.raises(ValueError):\n            safe_redirect(value)\n    from fastapi.testclient import TestClient\n\n    from src.shortener.api import create_app\n    client = TestClient(create_app(str(tmp_path / 'db'), 'secret-token'))\n    assert client.post('/links', json={'url': 'javascript:x'}, headers={'Authorization': 'Bearer secret-token'}).status_code == 422\n",
+    "validation/test_service.py": "import pytest\n\nfrom src.shortener.service import *\n\n\ndef test_contract(tmp_path):\n    from src.shortener.database import connect\n    from src.shortener.repository import Store\n    service = Service(Store(connect(tmp_path / 'db')), 'secret-token')\n    code = service.create('secret-token', 'https://example.com')\n    assert service.resolve(code) == 'https://example.com'\n    with pytest.raises(ValueError):\n        service.create('wrong', 'https://example.com')\n",
+    "validation/test_urls.py": "import pytest\n\nfrom src.shortener.urls import *\n\n\ndef test_contract(tmp_path):\n    assert validate_url('https://example.com/a?q=1') == 'https://example.com/a?q=1'\n    for url in ('javascript:alert(1)', 'file:///etc/passwd', 'https://user:pw@example.com', 'https://example.com/\\n'):\n        with pytest.raises(ValueError):\n            validate_url(url)\n"
+  },
+  "objective": "Build an authenticated SQLite FastAPI URL shortener with safe HTTP redirects, deterministic codes, rate limits and integration/security checks.",
+  "plan": {
+    "action": "plan",
+    "schema_version": 1,
+    "summary": "Build an authenticated SQLite FastAPI URL shortener with safe HTTP redirects, deterministic codes, rate limits and integration/security checks.",
+    "tasks": [
+      {
+        "dependency_keys": [],
+        "description": "Implement connect(path) -> sqlite3.Connection with Row row_factory and table links(id INTEGER PRIMARY KEY, url TEXT, owner TEXT). Read validation/test_database.py for the protected contract. Implement src/shortener/database.py; optional generated tests belong only in tests/test_database.py. Run task.database, then complete with exactly the changed paths.",
+        "key": "database",
+        "priority": 100,
+        "required_check_ids": [
+          "task.database"
+        ],
+        "schema_version": 1,
+        "title": "database",
+        "write_scope": [
+          "src/shortener/database.py",
+          "tests/test_database.py"
+        ]
+      },
+      {
+        "dependency_keys": [],
+        "description": "Implement authorize(provided, expected) -> None, comparing nonempty token strings with hmac.compare_digest; raise ValueError on mismatch. Read validation/test_auth.py for the protected contract. Implement src/shortener/auth.py; optional generated tests belong only in tests/test_auth.py. Run task.auth, then complete with exactly the changed paths.",
+        "key": "auth",
+        "priority": 99,
+        "required_check_ids": [
+          "task.auth"
+        ],
+        "schema_version": 1,
+        "title": "auth",
+        "write_scope": [
+          "src/shortener/auth.py",
+          "tests/test_auth.py"
+        ]
+      },
+      {
+        "dependency_keys": [],
+        "description": "Implement encode(number) -> base62 string with alphabet 0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ; zero is 0; reject negatives with ValueError. Read validation/test_codes.py for the protected contract. Implement src/shortener/codes.py; optional generated tests belong only in tests/test_codes.py. Run task.codes, then complete with exactly the changed paths.",
+        "key": "codes",
+        "priority": 98,
+        "required_check_ids": [
+          "task.codes"
+        ],
+        "schema_version": 1,
+        "title": "codes",
+        "write_scope": [
+          "src/shortener/codes.py",
+          "tests/test_codes.py"
+        ]
+      },
+      {
+        "dependency_keys": [],
+        "description": "Implement validate_url(text) -> original URL, accepting only http/https with a hostname, no userinfo or whitespace/control characters; otherwise ValueError. Read validation/test_urls.py for the protected contract. Implement src/shortener/urls.py; optional generated tests belong only in tests/test_urls.py. Run task.urls, then complete with exactly the changed paths.",
+        "key": "urls",
+        "priority": 97,
+        "required_check_ids": [
+          "task.urls"
+        ],
+        "schema_version": 1,
+        "title": "urls",
+        "write_scope": [
+          "src/shortener/urls.py",
+          "tests/test_urls.py"
+        ]
+      },
+      {
+        "dependency_keys": [
+          "database",
+          "codes"
+        ],
+        "description": "Implement Store(connection), create(url, owner) -> code using codes.encode(row id), resolve(code) -> url or KeyError; list_owner(owner) -> list of dictionaries code/url. Parameterize SQL. Read validation/test_repository.py for the protected contract. Implement src/shortener/repository.py; optional generated tests belong only in tests/test_repository.py. Run task.repository, then complete with exactly the changed paths.",
+        "key": "repository",
+        "priority": 96,
+        "required_check_ids": [
+          "task.repository"
+        ],
+        "schema_version": 1,
+        "title": "repository",
+        "write_scope": [
+          "src/shortener/repository.py",
+          "tests/test_repository.py"
+        ]
+      },
+      {
+        "dependency_keys": [],
+        "description": "Implement Limiter(max_requests, window_seconds, clock), allow(key) -> bool. Per-key fixed windows; injected clock callable supplies seconds. Read validation/test_limits.py for the protected contract. Implement src/shortener/limits.py; optional generated tests belong only in tests/test_limits.py. Run task.limits, then complete with exactly the changed paths.",
+        "key": "limits",
+        "priority": 95,
+        "required_check_ids": [
+          "task.limits"
+        ],
+        "schema_version": 1,
+        "title": "limits",
+        "write_scope": [
+          "src/shortener/limits.py",
+          "tests/test_limits.py"
+        ]
+      },
+      {
+        "dependency_keys": [
+          "urls"
+        ],
+        "description": "Implement Pydantic LinkCreate(url: str) validated by urls.validate_url and LinkOut(code: str, url: str). Read validation/test_models.py for the protected contract. Implement src/shortener/models.py; optional generated tests belong only in tests/test_models.py. Run task.models, then complete with exactly the changed paths.",
+        "key": "models",
+        "priority": 94,
+        "required_check_ids": [
+          "task.models"
+        ],
+        "schema_version": 1,
+        "title": "models",
+        "write_scope": [
+          "src/shortener/models.py",
+          "tests/test_models.py"
+        ]
+      },
+      {
+        "dependency_keys": [
+          "repository",
+          "auth",
+          "urls"
+        ],
+        "description": "Implement Service(store, token), create(provided_token, url) -> code: authorize and validate URL, owner is owner; resolve(code) delegates Store. Read validation/test_service.py for the protected contract. Implement src/shortener/service.py; optional generated tests belong only in tests/test_service.py. Run task.service, then complete with exactly the changed paths.",
+        "key": "service",
+        "priority": 93,
+        "required_check_ids": [
+          "task.service"
+        ],
+        "schema_version": 1,
+        "title": "service",
+        "write_scope": [
+          "src/shortener/service.py",
+          "tests/test_service.py"
+        ]
+      },
+      {
+        "dependency_keys": [
+          "service",
+          "models",
+          "limits"
+        ],
+        "description": "Implement create_app(db_path, token) -> FastAPI. POST /links with JSON url and Authorization Bearer token returns 201 code/url; GET /{code} redirects 307; GET /links requires bearer, returns list. Invalid URLs 422, missing/wrong auth 401, unknown code 404. SQLite must work across TestClient threads. Read validation/test_api.py for the protected contract. Implement src/shortener/api.py; optional generated tests belong only in tests/test_api.py. Run task.api, then complete with exactly the changed paths.",
+        "key": "api",
+        "priority": 92,
+        "required_check_ids": [
+          "task.api"
+        ],
+        "schema_version": 1,
+        "title": "api",
+        "write_scope": [
+          "src/shortener/api.py",
+          "tests/test_api.py"
+        ]
+      },
+      {
+        "dependency_keys": [
+          "api",
+          "urls"
+        ],
+        "description": "Implement safe_redirect(url) by validate_url; reject URLs with CR/LF even percent-encoded (%0a/%0d, case insensitive). Read validation/test_security.py for the protected contract. Implement src/shortener/security.py; optional generated tests belong only in tests/test_security.py. Run task.security, then complete with exactly the changed paths.",
+        "key": "security",
+        "priority": 91,
+        "required_check_ids": [
+          "task.security"
+        ],
+        "schema_version": 1,
+        "title": "security",
+        "write_scope": [
+          "src/shortener/security.py",
+          "tests/test_security.py"
+        ]
+      }
+    ]
+  },
+  "profile": "fastapi",
+  "required_imports": [
+    "fastapi",
+    "httpx",
+    "pydantic"
+  ],
+  "schema_version": 1
+}

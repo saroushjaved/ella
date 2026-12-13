@@ -1,0 +1,132 @@
+"""Seal V29 evidence after independent validation; preserve the prior checkpoint."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+from datetime import UTC, datetime
+from pathlib import Path
+from xml.etree import ElementTree
+
+from localforge.benchmarks.harness import implementation_hash
+from localforge.benchmarks.operations import operational_qualification
+from localforge.conductor.recovery_records import SandboxOwnershipRecord, read_record
+from localforge.linux_executor.contracts import (
+    load_identity,
+    require_benchmark_qualification,
+    require_qualification,
+)
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def record(assets):
+    vm = assets / 'build/linux-vm'
+    source = implementation_hash()
+    identity = load_identity(vm / 'runtime/identity.json')
+    require_qualification(vm, identity)
+    operations_path = assets / 'build/m29op1/qualification.json'
+    settings = json.loads(operations_path.read_bytes())['settings_sha256']
+    require_benchmark_qualification(vm, executor_sha256=source, settings_sha256=settings)
+    operations = operational_qualification(operations_path, executor_sha256=source,
+        settings_sha256=settings, execution_backend='linux_docker')
+    if not operations['passed']:
+        raise ValueError('operational qualification failed')
+    seal_path = assets / 'logs/m11-v29-execution-seal-20261028.json'
+    seal = json.loads(seal_path.read_bytes())
+    if seal['implementation_sha256'] != source:
+        raise ValueError('execution seal source mismatch')
+    wheel = assets / 'build/m11-wheel-v29-approved-20261028/localforge-0.1.0.dev0-py3-none-any.whl'
+    if digest(wheel) != identity.wheel_sha256:
+        raise ValueError('guest wheel mismatch')
+    audit_path = assets / 'logs/m11-v29-post-trial-audit-20261028.json'
+    audit = json.loads(audit_path.read_bytes())
+    process_path = assets / 'logs/m11-v29-final-process-inventory-20261028.json'
+    processes = json.loads(process_path.read_bytes())
+    if audit['status'] != 'passed' or audit['remaining_containers'] or processes['processes']:
+        raise ValueError('cleanup is incomplete')
+    trial_root = assets / 'build/m29diag1'
+    quality = json.loads((trial_root / 'summary.json').read_bytes())
+    if quality['completed'] != 1 or len(quality['results']) != 1:
+        raise ValueError('expected exactly one diagnostic')
+    trial = quality['results'][0]
+    metrics = trial['metrics']
+    if (metrics['executor_sha256'] != source or metrics['settings_sha256'] != settings
+        or metrics['supervisor_calls'] != 0 or metrics['unavailable_measurements']):
+        raise ValueError('diagnostic pins or measurements differ')
+    state = trial_root / trial['trial'] / 'state'
+    report = state / metrics['report_path']
+    if digest(report) != metrics['report_sha256']:
+        raise ValueError('report hash mismatch')
+    runs = list(state.glob('projects/*/sandbox-runs/*/ownership.json'))
+    if not runs or any(read_record(path, 'sandbox_ownership', SandboxOwnershipRecord,
+        state_root=path.parent.parent.parent).state != 'stopped' for path in runs):
+        raise ValueError('owned run not stopped')
+    with sqlite3.connect((state / 'localforge.sqlite3').resolve().as_uri() + '?mode=ro', uri=True) as db:
+        db.row_factory = sqlite3.Row
+        tasks = [dict(row) for row in db.execute('SELECT id,description,status FROM tasks')]
+        events = dict(db.execute('SELECT event_type,count(*) FROM events GROUP BY event_type'))
+        project_status = db.execute('SELECT status FROM projects').fetchone()[0]
+    current = assets / 'logs/m11-checkpoint-2026-10-26.json'
+    previous = json.loads(current.read_bytes())
+    if digest(assets / 'docs/localforge-approved-plan.md') != previous['approved_plan_sha256']:
+        raise ValueError('approved plan changed')
+    prior = assets / 'logs/m11-checkpoint-before-v29-20261028.json'
+    with prior.open('xb') as output:
+        output.write(current.read_bytes())
+    suites = {}
+    for name, filename in [('full', 'm11-v29-full-20261028.xml'),
+                           ('focused', 'm11-v29-focused-approved-20261028.xml')]:
+        suite = ElementTree.parse(assets / 'logs' / filename).find('.//testsuite')
+        if suite is None or suite.attrib['errors'] != '0' or suite.attrib['failures'] != '0':
+            raise ValueError('regression failed')
+        suites[name] = suite.attrib
+    files = [operations_path, vm / 'qualification.json', vm / 'benchmark-qualification.json',
+        vm / 'q29-1/qualification.json', wheel, trial_root / 'summary.json',
+        trial_root / trial['trial'] / 'record.json', report, prior, seal_path, audit_path, process_path,
+        assets / 'docs/m11-v29-existing-target-feedback.md', assets / 'docs/m11-v29-linux-diagnostic.md',
+        assets / 'docs/linux-executor.toml',
+        Path(__file__).resolve(), *runs]
+    files += list(state.glob('projects/*/repair-feedback/*.json'))
+    files += list(state.glob('projects/*/model-audits/*.json'))
+    files += [path for path in (assets / 'logs').glob('m11-v29*20261028.*')
+        if path.suffix in {'.log', '.xml', '.json'} and path.name != 'm11-v29-qualification-20261028.json']
+    checkpoint = {'schema_version': 1, 'milestone': 'M11', 'status': 'in_progress',
+        'source_cohort': 'v29-existing-target-feedback', 'updated_at': datetime.now(UTC).isoformat(),
+        'implementation_sha256': source, 'settings_sha256': settings,
+        'approved_plan_sha256': previous['approved_plan_sha256'], 'wheel': str(wheel),
+        'wheel_sha256': identity.wheel_sha256, 'packaged_python_file_count': seal['packaged_python_files'],
+        'all_packaged_python_matches_source': True,
+        'full_validation': {'exit_code': 0, 'cwd': str(assets), 'junit': suites['full'],
+            'passed': seal['passed'], 'skipped': seal['skipped']},
+        'focused_validation': {'exit_code': 0, 'cwd': str(assets), 'junit': suites['focused']},
+        'linux_identity': identity.model_dump(mode='json'), 'execution_qualification': 'passed',
+        'operational_qualification': operations, 'benchmark_timeout_seconds': 900,
+        'final_audit': audit, 'process_inventory': processes, 'quality_summary': quality,
+        'diagnostic_evidence': {'tasks': tasks, 'events': events, 'project_status': project_status,
+            'owned_runs_stopped': len(runs), 'harness_exit_code': 1},
+        'release_gate_passed': quality['release_gate_passed'],
+        'pending_processes': ['intentional dedicated VM; no model process or workload containers'],
+        'prior_checkpoint': prior.relative_to(assets).as_posix(),
+        'artifact_sha256': {path.relative_to(assets).as_posix(): digest(path) for path in files},
+        'known_issues': ['Conductor._reducer_loop pending-task warning in diagnostic shutdown',
+            'Amounts/storage/summary repeated failed patches or reads despite explicit feedback'],
+        'exact_next_action': 'Investigate the V29 pending reducer-task shutdown warning and '
+            'reproduce its lifecycle before further diagnostics. Then inspect repeated failed '
+            'patch/read actions despite explicit feedback. Address only demonstrated general '
+            'blockers, then qualify any '
+            'source change as a fresh cohort. Representative acceptance and the comparison '
+            'matrix remain open; preserve model/security pins and no cloud authorization.'}
+    encoded = (json.dumps(checkpoint, indent=2) + '\n').encode()
+    frozen = assets / 'logs/m11-v29-qualification-20261028.json'
+    with frozen.open('xb') as output:
+        output.write(encoded)
+    current.write_bytes(encoded)
+    print(json.dumps({'status': 'checkpoint_recorded', 'path': str(frozen), 'sha256': digest(frozen)}))
+
+
+if __name__ == '__main__':
+    record(Path(__file__).resolve().parents[1])

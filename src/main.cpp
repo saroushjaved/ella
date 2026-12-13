@@ -3,7 +3,9 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFontDatabase>
 #include <QGuiApplication>
+#include <QSettings>
 #include <QIcon>
 #include <QLibraryInfo>
 #include <QMutex>
@@ -17,13 +19,17 @@
 #include <QSqlQuery>
 #include <QTextStream>
 #include <QWindow>
+#include <QUrl>
 #include <QTimer>
 
 #include "core/AppConfig.h"
 #include "core/WorkspaceService.h"
+#include "execution/ExecutionService.h"
 #include "library/LibraryService.h"
 #include "components/ComponentManager.h"
 #include "database/DatabaseManager.h"
+#include "assistant/AssistantService.h"
+#include "assistant/AssistantCoordinator.h"
 #include "models/FileListModel.h"
 #include "notes/NoteManager.h"
 #include "notes/RichTextFormatter.h"
@@ -144,7 +150,17 @@ int main(int argc, char *argv[])
 
     app.setOrganizationName("Ella");
     app.setApplicationName("Ella");
+    if (qEnvironmentVariableIntValue("ELLA_ISOLATED_SETTINGS") == 1) {
+        const QString profile = AppConfig::appDataDirectory();
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, profile);
+    }
     initializeLogging();
+    const QString fontRoot = QStringLiteral(":/qt/qml/SecondBrain/src/ui/assets/fonts/");
+    for (const auto& fontFile : {QStringLiteral("Inter.ttf"), QStringLiteral("Lora.ttf")}) {
+        if (QFontDatabase::addApplicationFont(fontRoot + fontFile) < 0)
+            qWarning() << "Could not load bundled font" << fontFile;
+    }
 
     const QString appDir = QCoreApplication::applicationDirPath();
     const QString qmlDir = QDir(appDir).filePath(QStringLiteral("qml"));
@@ -168,6 +184,9 @@ int main(int argc, char *argv[])
 
     ComponentManager componentManager;
     WorkspaceService workspaceService;
+    AssistantService assistantService;
+    AssistantCoordinator assistantCoordinator(&assistantService);
+    ExecutionService executionService;
     FileListModel fileListModel;
     NoteManager noteManager;
     RichTextFormatter richTextFormatter;
@@ -221,6 +240,9 @@ int main(int argc, char *argv[])
     engine.setImportPathList(importPaths);
     engine.rootContext()->setContextProperty("fileListModel", &fileListModel);
     engine.rootContext()->setContextProperty("workspaceService", &workspaceService);
+    engine.rootContext()->setContextProperty("assistantService", &assistantService);
+    engine.rootContext()->setContextProperty("assistantCoordinator", &assistantCoordinator);
+    engine.rootContext()->setContextProperty("executionService", &executionService);
     engine.rootContext()->setContextProperty("libraryService", &libraryService);
     engine.rootContext()->setContextProperty("componentManager", &componentManager);
     engine.rootContext()->setContextProperty("semanticSearchService", &semanticSearchService);
@@ -233,6 +255,8 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty("applicationScreenshotDark", screenshotDark);
     engine.rootContext()->setContextProperty("applicationStartupPage", screenshotPage);
     engine.rootContext()->setContextProperty("applicationStartupFileId", screenshotFileId);
+    engine.rootContext()->setContextProperty("workspaceBoardSettingsUrl",
+        QUrl::fromLocalFile(QDir(AppConfig::appDataDirectory()).filePath(QStringLiteral("workspace-board.ini"))));
 
     QObject::connect(
         &engine,

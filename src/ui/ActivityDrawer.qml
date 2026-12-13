@@ -14,7 +14,7 @@ Drawer {
         anchors.fill: parent; anchors.margins: 26; spacing: 20
         RowLayout {
             Layout.fillWidth: true
-            Label { text: "Library activity"; color: theme.textPrimary; font.pixelSize: 24; font.bold: true }
+            Label { text: "Library activity"; color: theme.textPrimary; font.family: theme.headingFamily; font.pixelSize: 32 }
             Item { Layout.fillWidth: true }
             EllaButton { tokens: theme; text: "×"; Accessible.name: "Close activity"; onClicked: root.close() }
         }

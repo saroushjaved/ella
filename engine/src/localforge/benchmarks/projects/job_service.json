@@ -1,0 +1,361 @@
+{
+  "benchmark_id": "job_service",
+  "canonical_task_ids": [
+    "3a4f9fdd-3c67-49d3-a271-037fae6f45cc",
+    "87578509-6f28-4a0c-b285-73efddac5cff",
+    "dd6da1c4-1973-4c56-9d53-0d61e52676a1",
+    "8d59baff-44b2-4252-8286-f032dce1f9d0",
+    "ce36dca3-219f-4b17-bc87-08ac2a745158",
+    "1c196ad3-5252-4832-9596-d4d0e9a2482b",
+    "ae27f4d3-4bfa-4ce5-a3f8-671eb881ff4e",
+    "13f94fde-51b2-4c28-9279-44ad62427fca",
+    "76f5f168-299d-4181-8c8d-5e9f87392d9a",
+    "503ac466-b5ec-4a5f-80b7-1c0df55685cb",
+    "8dc7bca1-aabb-45f8-938b-fe2555fc0b94",
+    "166d9869-c959-4b9f-bc32-e592827cc90e",
+    "b8c0084f-f40c-4444-b9b1-fb226739230d",
+    "6d8c1311-7943-4712-a940-7f6b4176000c",
+    "076d209f-a2bc-45d7-bdea-98593982e682",
+    "cce6dfa5-6ac9-4cf4-805b-202e07c0281b",
+    "db9a42fe-4f36-4581-96a1-bdb5577bfe11",
+    "ca540842-18ef-4d41-a335-ed49a7663d8e"
+  ],
+  "initial_files": {
+    ".ruff.toml": "[lint.isort]\nknown-first-party = [\"src\"]\n",
+    "README.md": "Build a multi-module persistent job processing service with idempotency, bounded retries, rate limiting, authentication, metrics and integration/security checks.\n\nAcceptance contracts in validation are immutable. Implement only the specified task paths. Use the protected task check.\n",
+    "pytest.ini": "[pytest]\ntestpaths = tests\n",
+    "tests/test_baseline.py": "def test_baseline():\n    assert True\n",
+    "validation/test_auth.py": "from src.jobs.auth import *\n\n\ndef test_contract(tmp_path):\n    assert authenticate('secret', 'secret')\n    assert not authenticate('', '')\n    assert not authenticate('wrong', 'secret')\n",
+    "validation/test_database.py": "from src.jobs.database import *\n\n\ndef test_contract(tmp_path):\n    conn = connect(tmp_path / 'db')\n    assert conn.execute('PRAGMA foreign_keys').fetchone()[0] == 1\n    assert conn.execute('SELECT COUNT(*) FROM jobs').fetchone()[0] == 0\n    conn.close()\n",
+    "validation/test_enqueue.py": "from src.jobs.enqueue import *\n\n\ndef test_contract(tmp_path):\n    from src.jobs.database import connect\n    from src.jobs.store import Store\n    store = Store(connect(tmp_path / 'db'))\n    id1 = enqueue(store, 'key', {'kind': 'email', 'data': {}})\n    assert enqueue(store, 'key', {'kind': 'email', 'data': {}}) == id1\n    assert len(store.pending()) == 1\n",
+    "validation/test_handlers.py": "import pytest\n\nfrom src.jobs.handlers import *\n\n\ndef test_contract(tmp_path):\n    registry = Registry()\n    registry.register('sum', lambda data: sum(data['values']))\n    assert registry.run({'kind': 'sum', 'data': {'values': [1, 2]}}) == 3\n    with pytest.raises(KeyError):\n        registry.run({'kind': 'missing', 'data': {}})\n",
+    "validation/test_health.py": "from src.jobs.health import *\n\n\ndef test_contract(tmp_path):\n    from src.jobs.database import connect\n    from src.jobs.metrics import Metrics\n    from src.jobs.store import Store\n    store = Store(connect(tmp_path / 'db')); metrics = Metrics(); store.put('a', {})\n    assert status(store, metrics) == {'pending': 1, 'counters': {}}\n",
+    "validation/test_identifiers.py": "import pytest\n\nfrom src.jobs.identifiers import *\n\n\ndef test_contract(tmp_path):\n    import hashlib\n    assert job_id('key') == hashlib.sha256(b'key').hexdigest()[:24]\n    with pytest.raises(ValueError):\n        job_id('')\n",
+    "validation/test_integration.py": "from src.jobs.integration import *\n\n\ndef test_contract(tmp_path):\n    from src.jobs.database import connect\n    from src.jobs.handlers import Registry\n    from src.jobs.metrics import Metrics\n    from src.jobs.recovery import recover_failed\n    from src.jobs.store import Store\n    store = Store(connect(tmp_path / 'db')); registry = Registry(); metrics = Metrics()\n    registry.register('ok', lambda data: data)\n    store.put('a', {'kind': 'ok', 'data': {}}); store.put('b', {'kind': 'missing', 'data': {}})\n    assert run_batch(store, registry, metrics) == 2\n    assert store.get('a')['state'] == 'succeeded' and store.get('b')['state'] == 'failed'\n    assert recover_failed(store, 'b')\n    registry.register('missing', lambda data: data)\n    assert run_batch(store, registry, metrics) == 1\n    assert metrics.snapshot() == {'succeeded': 2, 'failed': 1}\n",
+    "validation/test_metrics.py": "import pytest\n\nfrom src.jobs.metrics import *\n\n\ndef test_contract(tmp_path):\n    metrics = Metrics()\n    metrics.increment('done'); metrics.increment('done', 2)\n    assert metrics.snapshot() == {'done': 3}\n    snap = metrics.snapshot(); snap['done'] = 100\n    assert metrics.snapshot()['done'] == 3\n    with pytest.raises(ValueError):\n        metrics.increment('done', -1)\n",
+    "validation/test_payloads.py": "import pytest\n\nfrom src.jobs.payloads import *\n\n\ndef test_contract(tmp_path):\n    assert validate_payload({'kind': 'email', 'data': {}}) == {'kind': 'email', 'data': {}}\n    for value in ({}, [], {'kind': '', 'data': {}}):\n        with pytest.raises(ValueError):\n            validate_payload(value)\n",
+    "validation/test_rate_limit.py": "from src.jobs.rate_limit import *\n\n\ndef test_contract(tmp_path):\n    limiter = RateLimit(1)\n    assert limiter.allow('a') and not limiter.allow('a')\n    assert limiter.allow('b')\n    limiter.reset()\n    assert limiter.allow('a')\n",
+    "validation/test_recovery.py": "from src.jobs.recovery import *\n\n\ndef test_contract(tmp_path):\n    from src.jobs.database import connect\n    from src.jobs.store import Store\n    store = Store(connect(tmp_path / 'db')); store.put('a', {})\n    store.update('a', 'failed', 1)\n    assert recover_failed(store, 'a')\n    store.update('a', 'failed', 3)\n    assert not recover_failed(store, 'a')\n",
+    "validation/test_retry.py": "import pytest\n\nfrom src.jobs.retry import *\n\n\ndef test_contract(tmp_path):\n    assert delay(1) == 1 and delay(3) == 4\n    assert delay(100) == 60\n    with pytest.raises(ValueError):\n        delay(0)\n",
+    "validation/test_security.py": "import pytest\n\nfrom src.jobs.security import *\n\n\ndef test_contract(tmp_path):\n    assert safe_key('job-1') == 'job-1'\n    for value in ('../escape', 'x\\n', '', 'x' * 65, \"x'; DROP TABLE jobs;--\"):\n        with pytest.raises(ValueError):\n            safe_key(value)\n",
+    "validation/test_serialization.py": "import pytest\n\nfrom src.jobs.serialization import *\n\n\ndef test_contract(tmp_path):\n    assert dumps({'b': 2, 'a': 1}) == '{\"a\":1,\"b\":2}'\n    assert loads(dumps({'a': 1})) == {'a': 1}\n    with pytest.raises(ValueError):\n        dumps(float('nan'))\n",
+    "validation/test_service.py": "import pytest\n\nfrom src.jobs.service import *\n\n\ndef test_contract(tmp_path):\n    from src.jobs.database import connect\n    from src.jobs.rate_limit import RateLimit\n    from src.jobs.store import Store\n    service = Service(Store(connect(tmp_path / 'db')), 'secret', RateLimit(1))\n    with pytest.raises(PermissionError):\n        service.submit('wrong', 'key', {'kind': 'ok', 'data': {}})\n    assert service.submit('secret', 'key', {'kind': 'ok', 'data': {}})\n    with pytest.raises(ValueError):\n        service.submit('secret', 'key2', {'kind': 'ok', 'data': {}})\n",
+    "validation/test_states.py": "import pytest\n\nfrom src.jobs.states import *\n\n\ndef test_contract(tmp_path):\n    assert transition('pending', 'running') == 'running'\n    assert transition('running', 'succeeded') == 'succeeded'\n    with pytest.raises(ValueError):\n        transition('succeeded', 'pending')\n",
+    "validation/test_store.py": "from src.jobs.store import *\n\n\ndef test_contract(tmp_path):\n    from src.jobs.database import connect\n    store = Store(connect(tmp_path / 'db'))\n    assert store.put('a', {'kind': 'email', 'data': {}})\n    assert not store.put('a', {'kind': 'other', 'data': {}})\n    assert store.get('a')['state'] == 'pending'\n    store.update('a', 'running', 1)\n    assert store.get('a')['attempts'] == 1\n    assert store.pending() == []\n",
+    "validation/test_worker.py": "from src.jobs.worker import *\n\n\ndef test_contract(tmp_path):\n    from src.jobs.database import connect\n    from src.jobs.handlers import Registry\n    from src.jobs.metrics import Metrics\n    from src.jobs.store import Store\n    store = Store(connect(tmp_path / 'db')); registry = Registry(); metrics = Metrics()\n    registry.register('ok', lambda data: 1)\n    store.put('a', {'kind': 'ok', 'data': {}})\n    assert process_one(store, registry, metrics)\n    assert store.get('a')['state'] == 'succeeded'\n    assert metrics.snapshot()['succeeded'] == 1\n    assert not process_one(store, registry, metrics)\n"
+  },
+  "objective": "Build a multi-module persistent job processing service with idempotency, bounded retries, rate limiting, authentication, metrics and integration/security checks.",
+  "plan": {
+    "action": "plan",
+    "schema_version": 1,
+    "summary": "Build a multi-module persistent job processing service with idempotency, bounded retries, rate limiting, authentication, metrics and integration/security checks.",
+    "tasks": [
+      {
+        "dependency_keys": [],
+        "description": "Implement validate_payload(value) -> same dictionary; require nonempty string kind and dict data, reject other values with ValueError. Read validation/test_payloads.py for the protected contract. Implement src/jobs/payloads.py; optional generated tests belong only in tests/test_payloads.py. Run task.payloads, then complete with exactly the changed paths.",
+        "key": "payloads",
+        "priority": 100,
+        "required_check_ids": [
+          "task.payloads"
+        ],
+        "schema_version": 1,
+        "title": "payloads",
+        "write_scope": [
+          "src/jobs/payloads.py",
+          "tests/test_payloads.py"
+        ]
+      },
+      {
+        "dependency_keys": [],
+        "description": "Implement job_id(key) -> first 24 hex characters of SHA256 of UTF-8 nonempty key; reject empty keys with ValueError. Read validation/test_identifiers.py for the protected contract. Implement src/jobs/identifiers.py; optional generated tests belong only in tests/test_identifiers.py. Run task.identifiers, then complete with exactly the changed paths.",
+        "key": "identifiers",
+        "priority": 99,
+        "required_check_ids": [
+          "task.identifiers"
+        ],
+        "schema_version": 1,
+        "title": "identifiers",
+        "write_scope": [
+          "src/jobs/identifiers.py",
+          "tests/test_identifiers.py"
+        ]
+      },
+      {
+        "dependency_keys": [],
+        "description": "Implement transition(current, target) -> target; only pending->running, running->succeeded/failed, failed->pending. Otherwise ValueError. Read validation/test_states.py for the protected contract. Implement src/jobs/states.py; optional generated tests belong only in tests/test_states.py. Run task.states, then complete with exactly the changed paths.",
+        "key": "states",
+        "priority": 98,
+        "required_check_ids": [
+          "task.states"
+        ],
+        "schema_version": 1,
+        "title": "states",
+        "write_scope": [
+          "src/jobs/states.py",
+          "tests/test_states.py"
+        ]
+      },
+      {
+        "dependency_keys": [],
+        "description": "Implement dumps(value) -> canonical JSON string sorted keys, compact separators, no NaN; loads(text) -> JSON value. Read validation/test_serialization.py for the protected contract. Implement src/jobs/serialization.py; optional generated tests belong only in tests/test_serialization.py. Run task.serialization, then complete with exactly the changed paths.",
+        "key": "serialization",
+        "priority": 97,
+        "required_check_ids": [
+          "task.serialization"
+        ],
+        "schema_version": 1,
+        "title": "serialization",
+        "write_scope": [
+          "src/jobs/serialization.py",
+          "tests/test_serialization.py"
+        ]
+      },
+      {
+        "dependency_keys": [],
+        "description": "Implement authenticate(provided, expected) -> bool using constant-time comparison of nonempty string tokens. Read validation/test_auth.py for the protected contract. Implement src/jobs/auth.py; optional generated tests belong only in tests/test_auth.py. Run task.auth, then complete with exactly the changed paths.",
+        "key": "auth",
+        "priority": 96,
+        "required_check_ids": [
+          "task.auth"
+        ],
+        "schema_version": 1,
+        "title": "auth",
+        "write_scope": [
+          "src/jobs/auth.py",
+          "tests/test_auth.py"
+        ]
+      },
+      {
+        "dependency_keys": [],
+        "description": "Implement RateLimit(limit), allow(key) -> bool; each key permits limit calls, reset() clears counts. Read validation/test_rate_limit.py for the protected contract. Implement src/jobs/rate_limit.py; optional generated tests belong only in tests/test_rate_limit.py. Run task.rate_limit, then complete with exactly the changed paths.",
+        "key": "rate_limit",
+        "priority": 95,
+        "required_check_ids": [
+          "task.rate_limit"
+        ],
+        "schema_version": 1,
+        "title": "rate limit",
+        "write_scope": [
+          "src/jobs/rate_limit.py",
+          "tests/test_rate_limit.py"
+        ]
+      },
+      {
+        "dependency_keys": [],
+        "description": "Implement delay(attempt, base=1, maximum=60) -> min(maximum, base*2**(attempt-1)); attempts start at 1, otherwise ValueError. Read validation/test_retry.py for the protected contract. Implement src/jobs/retry.py; optional generated tests belong only in tests/test_retry.py. Run task.retry, then complete with exactly the changed paths.",
+        "key": "retry",
+        "priority": 94,
+        "required_check_ids": [
+          "task.retry"
+        ],
+        "schema_version": 1,
+        "title": "retry",
+        "write_scope": [
+          "src/jobs/retry.py",
+          "tests/test_retry.py"
+        ]
+      },
+      {
+        "dependency_keys": [],
+        "description": "Implement Metrics(), increment(name, amount=1), snapshot() -> a sorted copy of integer counters. Reject negative amounts. Read validation/test_metrics.py for the protected contract. Implement src/jobs/metrics.py; optional generated tests belong only in tests/test_metrics.py. Run task.metrics, then complete with exactly the changed paths.",
+        "key": "metrics",
+        "priority": 93,
+        "required_check_ids": [
+          "task.metrics"
+        ],
+        "schema_version": 1,
+        "title": "metrics",
+        "write_scope": [
+          "src/jobs/metrics.py",
+          "tests/test_metrics.py"
+        ]
+      },
+      {
+        "dependency_keys": [],
+        "description": "Implement connect(path) -> SQLite connection with Row factory, jobs(id TEXT PRIMARY KEY,payload TEXT,state TEXT,attempts INTEGER) table and foreign keys enabled. Read validation/test_database.py for the protected contract. Implement src/jobs/database.py; optional generated tests belong only in tests/test_database.py. Run task.database, then complete with exactly the changed paths.",
+        "key": "database",
+        "priority": 92,
+        "required_check_ids": [
+          "task.database"
+        ],
+        "schema_version": 1,
+        "title": "database",
+        "write_scope": [
+          "src/jobs/database.py",
+          "tests/test_database.py"
+        ]
+      },
+      {
+        "dependency_keys": [
+          "database",
+          "serialization"
+        ],
+        "description": "Implement Store(connection), put(id,payload) -> bool (new True, duplicate False), get(id) -> dict id/payload/state/attempts (decoded payload), update(id,state,attempts), pending() -> list dict ordered id. Initial state pending, attempts 0. Read validation/test_store.py for the protected contract. Implement src/jobs/store.py; optional generated tests belong only in tests/test_store.py. Run task.store, then complete with exactly the changed paths.",
+        "key": "store",
+        "priority": 91,
+        "required_check_ids": [
+          "task.store"
+        ],
+        "schema_version": 1,
+        "title": "store",
+        "write_scope": [
+          "src/jobs/store.py",
+          "tests/test_store.py"
+        ]
+      },
+      {
+        "dependency_keys": [
+          "store",
+          "payloads",
+          "identifiers"
+        ],
+        "description": "Implement enqueue(store, key, payload) -> id: validate_payload, job_id, idempotent store.put. Read validation/test_enqueue.py for the protected contract. Implement src/jobs/enqueue.py; optional generated tests belong only in tests/test_enqueue.py. Run task.enqueue, then complete with exactly the changed paths.",
+        "key": "enqueue",
+        "priority": 90,
+        "required_check_ids": [
+          "task.enqueue"
+        ],
+        "schema_version": 1,
+        "title": "enqueue",
+        "write_scope": [
+          "src/jobs/enqueue.py",
+          "tests/test_enqueue.py"
+        ]
+      },
+      {
+        "dependency_keys": [
+          "payloads"
+        ],
+        "description": "Implement Registry(), register(kind, callable), run(payload) -> registered callable(payload[\"data\"]); unknown kind raises KeyError. Read validation/test_handlers.py for the protected contract. Implement src/jobs/handlers.py; optional generated tests belong only in tests/test_handlers.py. Run task.handlers, then complete with exactly the changed paths.",
+        "key": "handlers",
+        "priority": 89,
+        "required_check_ids": [
+          "task.handlers"
+        ],
+        "schema_version": 1,
+        "title": "handlers",
+        "write_scope": [
+          "src/jobs/handlers.py",
+          "tests/test_handlers.py"
+        ]
+      },
+      {
+        "dependency_keys": [
+          "store",
+          "handlers",
+          "states",
+          "metrics"
+        ],
+        "description": "Implement process_one(store, registry, metrics) -> bool: take first pending job or False, mark running attempts+1, run handler, mark succeeded or failed, increment succeeded/failed counter; return True for processed job. Read validation/test_worker.py for the protected contract. Implement src/jobs/worker.py; optional generated tests belong only in tests/test_worker.py. Run task.worker, then complete with exactly the changed paths.",
+        "key": "worker",
+        "priority": 88,
+        "required_check_ids": [
+          "task.worker"
+        ],
+        "schema_version": 1,
+        "title": "worker",
+        "write_scope": [
+          "src/jobs/worker.py",
+          "tests/test_worker.py"
+        ]
+      },
+      {
+        "dependency_keys": [
+          "store",
+          "states",
+          "retry"
+        ],
+        "description": "Implement recover_failed(store, id, max_attempts=3) -> bool: failed jobs below cap reset pending via states.transition; otherwise False. Read validation/test_recovery.py for the protected contract. Implement src/jobs/recovery.py; optional generated tests belong only in tests/test_recovery.py. Run task.recovery, then complete with exactly the changed paths.",
+        "key": "recovery",
+        "priority": 87,
+        "required_check_ids": [
+          "task.recovery"
+        ],
+        "schema_version": 1,
+        "title": "recovery",
+        "write_scope": [
+          "src/jobs/recovery.py",
+          "tests/test_recovery.py"
+        ]
+      },
+      {
+        "dependency_keys": [
+          "enqueue",
+          "auth",
+          "rate_limit"
+        ],
+        "description": "Implement Service(store, token, limiter), submit(provided,key,payload) -> id: reject bad authentication with PermissionError, exhausted limits with ValueError, then enqueue. Read validation/test_service.py for the protected contract. Implement src/jobs/service.py; optional generated tests belong only in tests/test_service.py. Run task.service, then complete with exactly the changed paths.",
+        "key": "service",
+        "priority": 86,
+        "required_check_ids": [
+          "task.service"
+        ],
+        "schema_version": 1,
+        "title": "service",
+        "write_scope": [
+          "src/jobs/service.py",
+          "tests/test_service.py"
+        ]
+      },
+      {
+        "dependency_keys": [
+          "store",
+          "metrics"
+        ],
+        "description": "Implement status(store, metrics) -> dictionary pending (count) and counters (metrics snapshot). Read validation/test_health.py for the protected contract. Implement src/jobs/health.py; optional generated tests belong only in tests/test_health.py. Run task.health, then complete with exactly the changed paths.",
+        "key": "health",
+        "priority": 85,
+        "required_check_ids": [
+          "task.health"
+        ],
+        "schema_version": 1,
+        "title": "health",
+        "write_scope": [
+          "src/jobs/health.py",
+          "tests/test_health.py"
+        ]
+      },
+      {
+        "dependency_keys": [
+          "service"
+        ],
+        "description": "Implement safe_key(value) -> original nonempty ASCII key up to 64 chars containing only alphanumerics, dash or underscore; otherwise ValueError. Read validation/test_security.py for the protected contract. Implement src/jobs/security.py; optional generated tests belong only in tests/test_security.py. Run task.security, then complete with exactly the changed paths.",
+        "key": "security",
+        "priority": 84,
+        "required_check_ids": [
+          "task.security"
+        ],
+        "schema_version": 1,
+        "title": "security",
+        "write_scope": [
+          "src/jobs/security.py",
+          "tests/test_security.py"
+        ]
+      },
+      {
+        "dependency_keys": [
+          "worker",
+          "recovery",
+          "service",
+          "health",
+          "security"
+        ],
+        "description": "Implement run_batch(store, registry, metrics, maximum=100) -> number processed, calling worker.process_one up to maximum. Reject maximum<0. Exercise persistent processing and failed-job recovery. Read validation/test_integration.py for the protected contract. Implement src/jobs/integration.py; optional generated tests belong only in tests/test_integration.py. Run task.integration, then complete with exactly the changed paths.",
+        "key": "integration",
+        "priority": 83,
+        "required_check_ids": [
+          "task.integration"
+        ],
+        "schema_version": 1,
+        "title": "integration",
+        "write_scope": [
+          "src/jobs/integration.py",
+          "tests/test_integration.py"
+        ]
+      }
+    ]
+  },
+  "profile": "python_cli",
+  "required_imports": [],
+  "schema_version": 1
+}

@@ -1,0 +1,5 @@
+# Trusted guest dependencies for the approved URL-shortener benchmark only.
+# PyPI metadata checked 2026-10-10; production LocalForge dependencies unchanged.
+fastapi==0.143.0
+httpx==0.28.1
+pydantic==2.14.0
