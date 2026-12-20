@@ -37,8 +37,6 @@ class AstraPlanner:
             installed = Path(os.environ["LOCALAPPDATA"], "OpenAI", "Codex", "bin", "codex.exe")
             if installed.is_file():
                 self.executable = str(installed)
-        if not self.executable:
-            raise AssistantProviderError("codex_missing")
         self.environment = os.environ.copy()
         for key in ("OPENAI_API_KEY", "CODEX_API_KEY", "ELLA_ASSISTANT_API_KEY", "LLAMA_API_KEY", "ELLA_WORKER_TOKEN"):
             self.environment.pop(key, None)
@@ -70,6 +68,10 @@ class AstraPlanner:
         return overrides
 
     def _ask(self, data: dict, cancel: threading.Event) -> dict:
+        if not self.executable:
+            raise AssistantProviderError("planner_unavailable")
+        if cancel.is_set():
+            raise AssistantProviderError("cancelled")
         review = "draft" in data
         contract = schema(review)
         prompt = (REVIEW if review else PLAN) + (
@@ -78,8 +80,13 @@ class AstraPlanner:
         ) + json.dumps(data, ensure_ascii=False)
         with tempfile.TemporaryDirectory(prefix="ella-astra-") as folder:
             settings = dict(cwd=folder, env=self.environment, creationflags=CREATE_FLAGS)
-            login = subprocess.run([self.executable, "login", "status"], capture_output=True,
-                                   timeout=10, **settings)
+            try:
+                login = subprocess.run([self.executable, "login", "status"], capture_output=True,
+                                       timeout=10, **settings)
+            except subprocess.TimeoutExpired:
+                raise AssistantProviderError("planner_unavailable") from None
+            if cancel.is_set():
+                raise AssistantProviderError("cancelled")
             if login.returncode or b"logged in using chatgpt" not in (login.stdout + login.stderr).lower():
                 raise AssistantProviderError("chatgpt_login_required")
             contract_path = Path(folder, "schema.json")

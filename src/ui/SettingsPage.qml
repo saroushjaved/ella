@@ -61,7 +61,7 @@ Page {
 
     FileDialog {
         id: backupDialog
-        title: "Save ELLA library backup"
+        title: "Save private ELLA backup including chat and memory"
         fileMode: FileDialog.SaveFile
         nameFilters: ["ELLA library backup (*.ella-backup)"]
         defaultSuffix: "ella-backup"
@@ -76,11 +76,12 @@ Page {
     }
     FileDialog {
         id: exportDialog
-        title: "Export notes and annotations"
+        title: "Export selected knowledge without assistant history"
         fileMode: FileDialog.SaveFile
         nameFilters: ["ELLA knowledge export (*.ella-export)"]
         defaultSuffix: "ella-export"
-        onAccepted: workspaceService.exportKnowledge(selectedFile)
+        onAccepted: workspaceService.exportKnowledge(selectedFile, exportNotes.checked,
+                                                       exportAnnotations.checked, exportDocumentNotes.checked)
     }
     FileDialog {
         id: manifestDialog
@@ -161,7 +162,7 @@ Page {
             SettingsCard {
                 visible: root.category === "general"
                 title: "General"
-                Label { text: "Soroush"; font.pixelSize: 18; color: theme.textPrimary }
+                Label { text: assistantCoordinator.preferences.displayName; textFormat: Text.PlainText; font.pixelSize: 18; color: theme.textPrimary }
                 Label { text: "Personal workspace"; color: theme.textSecondary }
             }
 
@@ -271,17 +272,32 @@ Page {
                 visible: root.category === "storage"
                 title: "Storage and ownership"
                 Label { text: "Database  " + root.bytes(root.storage.databaseBytes) + "    Preview cache  " + root.bytes(root.storage.cacheBytes) + "    Notes  " + root.bytes(root.storage.notesBytes) + "    Components  " + root.bytes(root.storage.componentBytes); Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.textSecondary }
-                Label { text: "Backups include catalog metadata, notes, annotations, tags, saved searches, and watched-folder settings. Original source files are never copied."; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.textSecondary; font.pixelSize: 12 }
+                Label { text: "Private backup includes the entire library database and ELLA notes, including indexed text, conversations, memories, deleted records and protected account data. Original source files stay in place. Keep this unencrypted archive private."; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.textSecondary; font.pixelSize: 12 }
+                Label { visible: text.length > 0; text: workspaceService.restoreWarning; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.dangerText }
+                Label { visible: workspaceService.restorePending; text: "A checked backup will replace your library at restart. Cancel now to keep using the current library."; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.textPrimary }
                 Flow {
                     Layout.fillWidth: true; spacing: 8
                     EllaButton { tokens: theme; text: "Back up library…"; tone: "primary"; enabled: !workspaceService.busy; onClicked: backupDialog.open() }
-                    EllaButton { tokens: theme; text: "Restore…"; enabled: !workspaceService.busy; onClicked: restoreDialog.open() }
-                    EllaButton { tokens: theme; text: "Export knowledge…"; enabled: !workspaceService.busy; onClicked: exportDialog.open() }
+                    EllaButton { tokens: theme; text: "Restore…"; enabled: !workspaceService.busy && !workspaceService.restorePending; onClicked: restoreDialog.open() }
+                    EllaButton { tokens: theme; text: "Cancel pending restore"; visible: workspaceService.restorePending; enabled: !workspaceService.busy; onClicked: root.notify(workspaceService.cancelPendingRestore() ? "Restore cancelled." : "Could not cancel restore.") }
                     EllaButton { tokens: theme; text: "Clear preview cache"; enabled: !workspaceService.busy; onClicked: workspaceService.clearDerivedCaches() }
                     EllaButton { tokens: theme; text: "Clear local history"; onClicked: root.notify(workspaceService.clearHistory() ? "Search and reading history cleared." : "Could not clear history.") }
                 }
+                Label { text: "Shareable export"; font.weight: Font.DemiBold; color: theme.textPrimary }
+                Label { text: "Only selected content from active files is included. Chats, memories, catalog paths and note front matter stay private. Review titles, quotes and free text before sharing. Exports cannot restore a library."; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.textSecondary; font.pixelSize: 12 }
+                Flow {
+                    Layout.fillWidth: true; spacing: 8
+                    CheckBox { id: exportNotes; text: "Markdown notes"; checked: true; palette.windowText: theme.textPrimary }
+                    CheckBox { id: exportAnnotations; text: "Annotations and quotes"; checked: true; palette.windowText: theme.textPrimary }
+                    CheckBox { id: exportDocumentNotes; text: "Document notes"; checked: true; palette.windowText: theme.textPrimary }
+                }
+                EllaButton { tokens: theme; text: "Export selection…"; enabled: !workspaceService.busy && (exportNotes.checked || exportAnnotations.checked || exportDocumentNotes.checked); onClicked: exportDialog.open() }
                 ProgressBar { visible: workspaceService.busy; indeterminate: true; Layout.fillWidth: true }
-                Label { visible: workspaceService.busy; text: workspaceService.status; color: theme.textSecondary }
+                RowLayout {
+                    visible: workspaceService.busy
+                    Label { text: workspaceService.status; color: theme.textSecondary }
+                    EllaButton { tokens: theme; text: "Cancel"; onClicked: workspaceService.cancelOperation() }
+                }
             }
 
             SettingsCard {
@@ -311,6 +327,22 @@ Page {
                     ComboBox { id: languageChoice; model: ["auto","en","fa"]; currentIndex: model.indexOf(assistantCoordinator.preferences.language) }
                 }
                 RowLayout {
+                    Layout.fillWidth: true
+                    Label { Layout.fillWidth: true; text: "Local context"; font.bold: true }
+                }
+                Repeater {
+                    id: profileFields
+                    model: ["experience", "units", "tools", "directories", "interests", "workflows", "languages"]
+                    delegate: RowLayout {
+                        required property string modelData
+                        required property int index
+                        property alias value: entry.text
+                        Layout.fillWidth: true
+                        Label { text: ["Experience","Units","Developer tools","Working directories","Interests","Frequent workflows","Other languages"][index]; Layout.preferredWidth: 150 }
+                        EllaTextField { id: entry; tokens: theme; Layout.fillWidth: true; maximumLength: 120; Accessible.name: modelData; text: assistantCoordinator.preferences[modelData] }
+                    }
+                }
+                RowLayout {
                     visible: root.assistantConfig.mode === "hybrid"
                     Layout.fillWidth: true
                     Label { text: "Hybrid routing"; Layout.fillWidth: true }
@@ -325,19 +357,23 @@ Page {
                     EllaButton {
                         tokens: theme; text: "Save preferences"; tone: "primary"
                         onClicked: {
-                            const ok = assistantCoordinator.savePreferences({
+                            const values = {
                                 displayName: displayNameField.text.trim(), tone: toneChoice.currentText,
                                 length: lengthChoice.currentText, language: languageChoice.currentText,
                                 route: routeChoice.currentText
-                            })
+                            }
+                            for (let i = 0; i < profileFields.count; ++i)
+                                values[profileFields.model[i]] = profileFields.itemAt(i).value.trim()
+                            const ok = assistantCoordinator.savePreferences(values)
                             root.notify(ok ? "Preferences saved" : assistantCoordinator.status)
                         }
                     }
                     EllaButton {
                         tokens: theme; text: "Reset"
                         onClicked: {
-                            assistantCoordinator.savePreferences({displayName:"Soroush", tone:"warm", length:"balanced", language:"auto", route:"auto"})
-                            displayNameField.text = "Soroush"
+                            assistantCoordinator.savePreferences({displayName:"User", tone:"warm", length:"balanced", language:"auto", route:"auto"})
+                            displayNameField.text = "User"
+                            for (let i = 0; i < profileFields.count; ++i) profileFields.itemAt(i).value = ""
                             toneChoice.currentIndex = 0; lengthChoice.currentIndex = 0
                             languageChoice.currentIndex = 0; routeChoice.currentIndex = 0
                         }
@@ -365,9 +401,17 @@ Page {
                         EllaButton { tokens: theme; text: "Save local provider"; tone: "primary"; onClicked: root.notify(assistantService.configureLocal(localAssistantUrl.text, localAssistantModel.text) ? "Local assistant provider saved." : assistantService.statusMessage) }
                     }
                     ColumnLayout { spacing: 10
-                        Label { text: "Cloud is optional and never selected as a fallback. Entering a new key replaces the protected credential already stored on this Windows account."; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.textSecondary; font.pixelSize: 12 }
+                        Label { text: "Cloud accepts only eligible standalone questions. History, documents, memories and custom styles require a local provider. Entering a new key replaces the protected credential already stored on this Windows account."; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: theme.textSecondary; font.pixelSize: 12 }
                         EllaTextField { id: cloudAssistantModel; tokens: theme; Layout.fillWidth: true; text: root.assistantConfig.mode === "cloud" ? String(root.assistantConfig.model || "") : ""; placeholderText: "Cloud model identity" }
                         EllaTextField { id: cloudAssistantKey; tokens: theme; Layout.fillWidth: true; echoMode: TextInput.Password; placeholderText: root.assistantConfig.cloudCredentialStored ? "Protected credential stored — enter to replace" : "API key" }
+                        EllaButton {
+                            tokens: theme; visible: !!root.assistantConfig.cloudCredentialStored
+                            text: "Remove cloud credential"; enabled: !assistantService.active
+                            onClicked: {
+                                cloudAssistantKey.clear()
+                                root.notify(assistantService.removeCloudCredential() ? "Cloud credential removed." : assistantService.statusMessage)
+                            }
+                        }
                         EllaButton { tokens: theme; text: root.assistantConfig.cloudCredentialStored ? "Replace cloud credential" : "Save cloud provider"; tone: "primary"; onClicked: { const ok = assistantService.configureCloud(cloudAssistantModel.text, cloudAssistantKey.text); if (ok) cloudAssistantKey.clear(); root.notify(ok ? "Cloud assistant provider saved." : assistantService.statusMessage) } }
                     }
                     ColumnLayout {

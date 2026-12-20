@@ -1,4 +1,5 @@
 #include "search/ContentExtractor.h"
+#include "search/WorkbookExtractor.h"
 #include "core/AppConfig.h"
 
 #include <QCoreApplication>
@@ -12,10 +13,13 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
+#include <QSet>
 #include <QStandardPaths>
 #include <QStringList>
 #include <QTemporaryDir>
 #include <QThread>
+#include "search/HtmlExtractor.h"
+#include <QStringConverter>
 #include <QXmlStreamReader>
 #include <QtCore/private/qzipreader_p.h>
 
@@ -590,26 +594,46 @@ ContentExtractor::Result ContentExtractor::extract(const QString& filePath,
 {
     Result result = extractRaw(filePath, mimeType, extension);
     if (result.passages.isEmpty() && !result.text.isEmpty()) {
-        const auto words = QRegularExpression(QStringLiteral("\\S+")).globalMatch(result.text);
-        QList<QRegularExpressionMatch> positions;
-        auto iterator = words;
-        while (iterator.hasNext()) positions.append(iterator.next());
-        for (int start = 0; start < positions.size(); start += 340) {
-            const int last = qMin(start + 399, int(positions.size()) - 1);
-            const int begin = positions[start].capturedStart();
-            const int end = positions[last].capturedEnd();
-            QVariantMap passage{{"ordinal", result.passages.size()}, {"text", result.text.mid(begin, end - begin)},
-                                {"anchorType", "text"}, {"charStart", begin}, {"charEnd", end},
-                                {"pageNumber", -1}, {"timeStartMs", -1}, {"locator", QStringLiteral("Text %1").arg(begin)}};
-            const auto timestamp = QRegularExpression(QStringLiteral("\\[(\\d+):(\\d+):(\\d+)\\]")).match(passage["text"].toString());
-            if (timestamp.hasMatch()) {
-                const qint64 ms = (timestamp.captured(1).toLongLong() * 3600 + timestamp.captured(2).toLongLong() * 60 + timestamp.captured(3).toLongLong()) * 1000;
-                passage["anchorType"] = "timestamp";
-                passage["timeStartMs"] = ms;
-                passage["locator"] = timestamp.captured(0);
+        // Work in bounded windows. A minified JSON line or multi-million-token
+        // log must not require one allocated regex match per word.
+        constexpr qsizetype limit=3000, overlap=256;
+        static const QRegularExpression timePattern(QStringLiteral("\\[(\\d+):(\\d+):(\\d+)\\]"));
+        const QStringView source(result.text);
+        const bool transcript=result.extractor.endsWith("-whisper");
+        qsizetype start=0, line=1;
+        while (start<source.size()) {
+            qsizetype end=qMin(start+limit,source.size());
+            if (end<source.size()) {
+                const auto window=source.mid(start+limit/2,limit/2);
+                auto separator=window.lastIndexOf('\n');
+                if (separator<0) separator=window.lastIndexOf(' ');
+                if (separator>=0) end=start+limit/2+separator+1;
+                if (source.at(end).isLowSurrogate()) --end;
             }
-            result.passages.append(passage);
-            if (last == positions.size() - 1) break;
+            const auto segment=source.mid(start,end-start);
+            if (!segment.trimmed().isEmpty()) {
+                QVariantMap passage{{"ordinal",result.passages.size()},{"text",segment.toString()},
+                    {"anchorType","text"},{"charStart",start},{"charEnd",end},{"pageNumber",-1},
+                    {"timeStartMs",-1},{"locator",QStringLiteral("Line %1").arg(line)}};
+                if (transcript) {
+                    const auto timestamp=timePattern.matchView(segment);
+                    if (timestamp.hasMatch()) {
+                        const qint64 ms=(timestamp.captured(1).toLongLong()*3600+
+                            timestamp.captured(2).toLongLong()*60+timestamp.captured(3).toLongLong())*1000;
+                        passage["anchorType"]="timestamp";
+                        passage["timeStartMs"]=ms;
+                        passage["locator"]=timestamp.captured(0);
+                    }
+                }
+                result.passages.append(passage);
+            }
+            if (end>=source.size()) break;
+            auto next=end-overlap;
+            auto newline=source.mid(next,overlap-1).indexOf('\n');
+            if (newline>=0) next+=newline+1;
+            if (source.at(next).isLowSurrogate()) ++next;
+            line+=source.mid(start,next-start).count('\n');
+            start=next;
         }
     }
     return result;
@@ -619,47 +643,95 @@ ContentExtractor::Result ContentExtractor::extractOfficeXml(const QString& fileP
 {
     Result result;
     result.extractor = extension + QStringLiteral("-xml");
+    const auto failure = [&](const QString& message) {
+        return Result{{},result.extractor,message,{}};
+    };
     QZipReader archive(filePath);
-    if (!archive.isReadable() || archive.status() != QZipReader::NoError) {
-        result.error = QStringLiteral("Cannot read Office document. It may be encrypted or damaged; open the original to check.");
-        return result;
-    }
+    const auto entries = archive.fileInfoList();
+    if (!archive.isReadable() || archive.status()!=QZipReader::NoError || entries.size()>10000)
+        return failure("Cannot read Office document. Check the archive size, encryption and integrity.");
+    const QString presentation = "ppt/presentation.xml", relationships = "ppt/_rels/presentation.xml.rels";
+    static const QRegularExpression slide(R"(^ppt/slides/slide([0-9]{1,8})\.xml$)");
+    QHash<QString,qint64> sizes;
     QStringList parts;
     qint64 totalBytes = 0;
-    for (const auto& entry : archive.fileInfoList()) {
+    for (const auto& entry : entries) {
+        const bool manifest = extension=="pptx" && (entry.filePath==presentation || entry.filePath==relationships);
         const bool selected = extension == "docx" ? entry.filePath == "word/document.xml"
-            : QRegularExpression(QStringLiteral("^ppt/slides/slide[0-9]+\\.xml$")).match(entry.filePath).hasMatch();
+            : (manifest || slide.match(entry.filePath).hasMatch());
         if (!selected) continue;
-        totalBytes += entry.size;
-        if (!entry.isFile || entry.isSymLink || entry.size > 16 * 1024 * 1024 || totalBytes > 64 * 1024 * 1024) {
-            result.error = QStringLiteral("Office document exceeds the safe extraction limit (64 MB of text XML).");
-            return result;
-        }
-        parts.append(entry.filePath);
+        if (!entry.isFile || entry.isSymLink || entry.size<=0 || sizes.contains(entry.filePath)
+            || entry.size>16*1024*1024 || (totalBytes+=entry.size)>64*1024*1024)
+            return failure("Unsafe or oversized Office members. Limit XML parts to 16 MiB each and 64 MiB total.");
+        sizes.insert(entry.filePath,entry.size);
+        if (!manifest) parts.append(entry.filePath);
     }
-    std::sort(parts.begin(), parts.end(), [](const QString& a, const QString& b) {
-        const QRegularExpression number(QStringLiteral("slide(\\d+)\\.xml"));
-        return number.match(a).captured(1).toInt() < number.match(b).captured(1).toInt();
-    });
+    auto read = [&](const QString& name) {
+        if (!sizes.contains(name)) return QByteArray();
+        const auto data = archive.fileData(name);
+        return archive.status()==QZipReader::NoError && data.size()==sizes.value(name) ? data : QByteArray();
+    };
+    // PowerPoint's visible order is stored in sldIdLst. Slide part numbers
+    // can be out of order and unreferenced slides must not become citations.
+    if (sizes.contains(presentation) || sizes.contains(relationships)) {
+        parts.clear();
+        QHash<QString,QString> targets;
+        QXmlStreamReader rel(read(relationships));
+        while (!rel.atEnd()) {
+            rel.readNext();
+            if (rel.isDTD() || rel.isEntityReference()) return failure("Unsafe presentation relationships.");
+            if (!rel.isStartElement() || rel.name()!=u"Relationship") continue;
+            const auto attrs = rel.attributes();
+            if (attrs.value("TargetMode")==u"External" || !attrs.value("Type").endsWith(u"/slide")) continue;
+            const auto id = attrs.value("Id").toString();
+            auto target = attrs.value("Target").toString();
+            target = target.startsWith('/') ? target.mid(1) : "ppt/" + target;
+            if (id.isEmpty() || targets.contains(id) || !slide.match(target).hasMatch() || !sizes.contains(target))
+                return failure("Invalid slide relationship.");
+            targets.insert(id,target);
+        }
+        QXmlStreamReader xml(read(presentation));
+        QSet<QString> seen;
+        while (!xml.atEnd()) {
+            xml.readNext();
+            if (xml.isDTD() || xml.isEntityReference()) return failure("Unsafe presentation metadata.");
+            if (!xml.isStartElement() || xml.name()!=u"sldId") continue;
+            QString id;
+            for (const auto& attr : xml.attributes())
+                if (attr.name()==u"id" && !attr.namespaceUri().isEmpty()) id = attr.value().toString();
+            const auto target = targets.value(id);
+            if (target.isEmpty() || seen.contains(target)) return failure("Missing or repeated slide reference.");
+            seen.insert(target);
+            parts.append(target);
+        }
+        if (xml.hasError() || rel.hasError()) return failure("Malformed presentation metadata.");
+    } else {
+        std::sort(parts.begin(), parts.end(), [](const QString& a, const QString& b) {
+            return slide.match(a).captured(1).toInt() < slide.match(b).captured(1).toInt();
+        });
+    }
     int paragraph = 0;
     for (int partIndex = 0; partIndex < parts.size(); ++partIndex) {
-        QXmlStreamReader xml(archive.fileData(parts[partIndex]));
+        QXmlStreamReader xml(read(parts[partIndex]));
         QString line;
         QStringList lines;
         while (!xml.atEnd()) {
             xml.readNext();
-            if (xml.isDTD()) { result.error = "Office XML with a DTD is not supported."; return result; }
+            if (xml.isDTD() || xml.isEntityReference()) return failure("Office XML with a DTD is not supported.");
             if (xml.isStartElement() && xml.name() == u"t") line += xml.readElementText();
             if (xml.isStartElement() && (xml.name() == u"tab" || xml.name() == u"br")) line += ' ';
             if (xml.isEndElement() && xml.name() == u"p" && !line.trimmed().isEmpty()) {
                 lines.append(line.trimmed()); line.clear();
+                if (lines.size()>50000) return failure("Office document exceeds the paragraph limit.");
             }
         }
-        if (xml.hasError()) { result.error = "The Office document contains malformed XML."; result.text.clear(); result.passages.clear(); return result; }
+        if (xml.hasError()) return failure("The Office document contains malformed XML.");
         if (extension == "pptx") lines = {lines.join('\n')};
         for (const QString& text : lines) {
             if (text.trimmed().isEmpty()) continue;
             ++paragraph;
+            if (paragraph>50000 || result.text.size()+text.size()+2>12*1024*1024)
+                return failure("Office document exceeds the passage or extracted text limit.");
             const int begin = result.text.size();
             result.text += text + "\n\n";
             result.passages.append(QVariantMap{{"ordinal", result.passages.size()}, {"text", text},
@@ -683,10 +755,18 @@ ContentExtractor::Result ContentExtractor::extractRaw(const QString& filePath,
     const QString normalizedExt = extension.trimmed().toLower();
 
     if (normalizedExt == "docx" || normalizedExt == "pptx") return extractOfficeXml(filePath, normalizedExt);
+    if (normalizedExt == "xlsx") return WorkbookExtractor::read(filePath);
 
     if (isTextLike(normalizedMime, normalizedExt)) {
         result.text = extractTextFile(filePath, &result.error);
         result.extractor = QStringLiteral("text");
+        if (normalizedExt=="html" || normalizedExt=="htm" || normalizedMime=="text/html") {
+            result.extractor="html";
+            if (result.error.isEmpty()) {
+                result.text=HtmlExtractor::visibleText(result.text);
+                if (result.text.isEmpty()) result.error="No readable text in HTML document.";
+            }
+        }
         return result;
     }
 
@@ -792,44 +872,28 @@ bool ContentExtractor::hasExecutable(const QString& program) const
     return !QStandardPaths::findExecutable(trimmed).isEmpty();
 }
 
-bool ContentExtractor::isTextLike(const QString& mimeType, const QString& extension) const
+const QStringList& ContentExtractor::textExtensions()
 {
-    if (mimeType.startsWith(QStringLiteral("text/"))) {
-        return true;
-    }
-
-    static const QStringList textExtensions = {
-        QStringLiteral("txt"),
-        QStringLiteral("md"),
-        QStringLiteral("markdown"),
-        QStringLiteral("csv"),
-        QStringLiteral("json"),
-        QStringLiteral("xml"),
-        QStringLiteral("yaml"),
-        QStringLiteral("yml"),
-        QStringLiteral("qml"),
-        QStringLiteral("cpp"),
-        QStringLiteral("cc"),
-        QStringLiteral("c"),
-        QStringLiteral("h"),
-        QStringLiteral("hpp"),
-        QStringLiteral("js"),
-        QStringLiteral("ts"),
-        QStringLiteral("py"),
-        QStringLiteral("java"),
-        QStringLiteral("go"),
-        QStringLiteral("rs"),
-        QStringLiteral("ini"),
-        QStringLiteral("cfg"),
-        QStringLiteral("conf"),
-        QStringLiteral("log"),
-        QStringLiteral("sql"),
-        QStringLiteral("ellanote")
+    static const QStringList formats{
+        "txt","md","markdown","rst","tex","csv","tsv","json","jsonl","xml","html","htm","yaml",
+        "yml","toml","qml","cpp","cc","c","h","hpp","cxx","hxx","js","jsx","ts","tsx","py","java",
+        "kt","go","rs","cs","m","ini","cfg","conf","log","sql","sh","bat","ps1","cmake","qrc",
+        "v","sv","svh","vh","vhd","vhdl","xdc","tcl","rpt","jou","sdc","xpr","dtsi","dts","hls",
+        "vho","veo","ltx","xci","xco","prj","hlsapp","ipynb","css","scss","vue","rb"
     };
-
-    return textExtensions.contains(extension);
+    return formats;
 }
 
+bool ContentExtractor::isTextLike(const QString& mimeType,const QString& extension) const
+{
+    return mimeType.startsWith("text/") || textExtensions().contains(extension) || extension=="ellanote";
+}
+
+bool ContentExtractor::supportsTextPreview(const QString& mimeType,const QString& extension)
+{
+    const auto ext=extension.toLower();
+    return mimeType.startsWith("text/") || textExtensions().contains(ext) || ext=="docx" || ext=="xlsx";
+}
 bool ContentExtractor::isPresentationFileType(const QString& mimeType, const QString& extension) const
 {
     if (mimeType == QStringLiteral("application/vnd.ms-powerpoint")
@@ -903,16 +967,21 @@ QString ContentExtractor::extractTextFile(const QString& filePath, QString* erro
         data.chop(1);
     }
 
-    QString text = QString::fromUtf8(data);
-    if (text.isEmpty() && !data.isEmpty()) {
-        text = QString::fromLocal8Bit(data);
+    const auto encoding=QStringConverter::encodingForData(data).value_or(QStringConverter::Utf8);
+    QStringDecoder decoder(encoding);
+    QString text=decoder.decode(data);
+    if (text.contains(QChar::Null)) {
+        if (error) *error="Binary content cannot be indexed as plain text.";
+        return {};
     }
+    if (decoder.hasError() && encoding==QStringConverter::Utf8)
+        text=QString::fromLocal8Bit(data);
 
     if (truncated) {
         text += QStringLiteral("\n\n[Truncated for indexing at 8 MB]");
     }
 
-    return normalizeExtractedText(text);
+    return text.replace("\r\n","\n").replace('\r','\n');
 }
 
 QString ContentExtractor::extractPdfText(const QString& filePath, QString* error, QVariantList* passages) const

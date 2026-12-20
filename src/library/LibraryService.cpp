@@ -3,6 +3,7 @@
 #include "database/DatabaseManager.h"
 #include "core/AppConfig.h"
 #include "search/IndexingService.h"
+#include "search/ContentExtractor.h"
 
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -41,7 +42,7 @@ QString pathOf(const QVariant& v) {
     return QDir::fromNativeSeparators(QFileInfo(value).absoluteFilePath());
 }
 QStringList supportedExtensions() {
-    return {"pdf","txt","md","markdown","csv","tsv","json","xml","html","htm","rtf","docx","pptx","doc","ppt","odt","odp","png","jpg","jpeg","bmp","tif","tiff","webp","mp3","wav","m4a","flac","ogg","mp4","mkv","mov","avi","webm"};
+    return ContentExtractor::textExtensions() + QStringList{"pdf","rtf","docx","xlsx","pptx","doc","ppt","odt","odp","png","jpg","jpeg","bmp","tif","tiff","webp","mp3","wav","m4a","flac","ogg","mp4","mkv","mov","avi","webm"};
 }
 struct ScanResult { QList<QFileInfo> files; QStringList directories; int skipped=0; qint64 bytes=0; QStringList errors; };
 bool proceed(const std::shared_ptr<std::atomic_int>& control) {
@@ -177,7 +178,7 @@ LibraryService::LibraryService(QObject* parent):QObject(parent),m_control(std::m
         const auto job=rows("SELECT status,completed,total,last_error AS lastError FROM library_jobs WHERE id=?",{m_jobId});
         if(!job.isEmpty()){m_activity=job.first().toMap();m_activity["running"]=true;emit activityChanged();}
     });
-    QTimer::singleShot(0,this,[this]{rebuildWatches();restoreJobs();});
+    QTimer::singleShot(0,this,[this]{rebuildWatches();if (m_jobId<0) restoreJobs();});
 }
 LibraryService::~LibraryService(){m_control->store(3);}
 QVariantList LibraryService::watchedFolders()const{return rows("SELECT id,path,exclusions_json AS exclusionsJson,enabled,last_scan_at AS lastScanAt,last_error AS lastError FROM watched_roots ORDER BY path");}
@@ -198,7 +199,8 @@ void LibraryService::runJob(int id,const QVariantMap& payload) {
     m_jobId=id;m_control->store(0);m_activity={{"running",true},{"status","running"},{"completed",0},{"total",0}};emit activityChanged();m_progressPoll.start();
     auto* watcher=new QFutureWatcher<JobResult>(this);connect(watcher,&QFutureWatcher<JobResult>::finished,this,[this,watcher] {
         const auto result=watcher->result();watcher->deleteLater();m_progressPoll.stop();m_jobId=-1;m_activity=result.summary;
-        if(m_indexing)m_indexing->scheduleIncremental(result.files);
+        if(m_indexing && result.summary.value("status")!="cancelled" && m_control->load()!=2)
+            m_indexing->scheduleIncremental(result.files);
         // Watch directories as well as roots so nested edits trigger reconciliation.
         rebuildWatches();if(!result.directories.isEmpty())m_watcher.addPaths(result.directories);
         emit activityChanged();emit changed();emit filesChanged();

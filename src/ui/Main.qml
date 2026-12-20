@@ -38,6 +38,10 @@ ApplicationWindow {
         ? Qt.styleHints.colorScheme !== Qt.Light
         : (preferences.themeMode ? preferences.themeMode === "dark" : preferences.botanicalDarkMode)
     EllaTokens { id: theme; darkMode: window.darkMode; reducedMotion: preferences.reducedMotion }
+    ProductivityDialog { id: productivityDialog; darkMode: window.darkMode }
+    IntegrationsDialog { id: integrationsDialog; tokens: theme }
+    // Unsaved input lives in this window only. Never add drafts to provider history.
+    property var composerDrafts: ({})
     property string section: "home"
     property string sectionBeforeReader: "home"
     property string toastMessage: ""
@@ -58,6 +62,11 @@ ApplicationWindow {
         stack.replace(notesComponent, {initialNoteId: fileId === undefined ? -1 : fileId})
     }
     function showSettings(category) { if (!leaveCurrentPage()) return; section = category === "automations" ? "automations" : "settings"; stack.replace(settingsComponent, {initialCategory: category || "appearance"}) }
+    function showTask(title) {
+        if (!leaveCurrentPage()) return
+        section = "execution"
+        stack.replace(executionComponent, {taskTitle:title})
+    }
     function showExecution(draft) { if (!leaveCurrentPage()) return; section = "execution"; stack.replace(executionComponent, {initialDraft: draft || ({})}) }
     function showAssistant(question, startNew, memory) {
         if (!leaveCurrentPage()) return
@@ -92,6 +101,15 @@ ApplicationWindow {
             else if (applicationStartupPage === "notes") showNotes()
             else if (applicationStartupPage === "settings") showSettings()
             else if (applicationStartupPage === "workspace") showExecution()
+            else if (applicationStartupPage === "tasks") { showExecution(); stack.currentItem.editFirstTask() }
+            else if (applicationStartupPage === "runs") { showExecution(); stack.currentItem.reviewRun() }
+            else if (applicationStartupPage === "chats") { showAssistant(); stack.currentItem.browseChats() }
+            else if (applicationStartupPage === "sources") { showAssistant(); stack.currentItem.browseSources() }
+            else if (applicationStartupPage === "routines") { showExecution(); stack.currentItem.openRoutines() }
+            else if (applicationStartupPage === "projects") { showExecution(); stack.currentItem.manageProjects() }
+            else if (applicationStartupPage === "files") productivityDialog.open()
+            else if (applicationStartupPage === "connections") integrationsDialog.open()
+            else if (applicationStartupPage === "memory") showAssistant("",false,true)
             else if (applicationStartupPage === "assistant") {
                 const conversations = assistantCoordinator.conversations
                 if (conversations.length > 0) assistantCoordinator.openConversation(conversations[0].id)
@@ -153,7 +171,9 @@ ApplicationWindow {
                         NavRow { title: "Assistant"; glyph: "\uE734"; selected: window.section === "assistant"; onClicked: window.showAssistant() }
                         NavRow { title: "Library"; glyph: "\uE82D"; selected: ["library", "favorites", "collections", "notes", "reader"].indexOf(window.section) >= 0; onClicked: window.showLibrary("") }
                         NavRow { title: "Workspace"; glyph: "\uECA5"; selected: window.section === "execution"; onClicked: window.showExecution() }
-                        NavRow { title: "Automations"; glyph: "\uE945"; selected: window.section === "automations"; onClicked: window.showSettings("automations") }
+                        NavRow { title: "Routines"; glyph: "\uE945"; selected: false; onClicked: { window.showExecution(); if (stack.currentItem.openRoutines) stack.currentItem.openRoutines() } }
+                        NavRow { title: "File tools"; glyph: "\uE8B7"; selected: false; onClicked: productivityDialog.open() }
+                        NavRow { title: "Connections"; glyph: "\uE715"; selected: false; onClicked: integrationsDialog.open() }
                         Label {
                             text: "Recent"
                             visible: preferences.showRecentChats && assistantCoordinator.conversations.length > 0
@@ -179,7 +199,7 @@ ApplicationWindow {
                 }
                 NavRow { title: "Settings"; glyph: "\uE713"; selected: window.section === "settings"; onClicked: window.showSettings() }
                 Rectangle { Layout.fillWidth: true; height: 1; color: theme.border }
-                NavRow { title: assistantCoordinator.preferences.displayName; glyph: "S"; profile: true; onClicked: window.showSettings("general") }
+                NavRow { title: assistantCoordinator.preferences.displayName; glyph: assistantCoordinator.preferences.displayName.slice(0,1).toUpperCase(); profile: true; onClicked: window.showSettings("general") }
             }
         }
         ColumnLayout {
@@ -262,6 +282,8 @@ ApplicationWindow {
         DuskHome {
             tokens: theme
             onSearchRequested: window.openCommands()
+            onResumeConversation: function(id) { assistantCoordinator.openConversation(id); window.showAssistant() }
+            onReviewMemory: window.showAssistant("",false,true)
             onAskRequested: function(question) { window.showAssistant(question, true) }
             onAddSources: importer.openChooser()
             onProviderSettings: window.showSettings()
@@ -284,8 +306,26 @@ ApplicationWindow {
         onBodySizeRequested: function(size) { preferences.bodySize = size }
         onCompactRequested: function(value) { preferences.compact = value }
         onRecentChatsRequested: function(value) { preferences.showRecentChats = value } onReducedMotionRequested: function(value) { preferences.reducedMotion = value } onAddSources: importer.openChooser(); onNotify: function(message) { window.notify(message) } } }
-    Component { id: executionComponent; ExecutionPage { darkMode: window.darkMode } }
-    Component { id: assistantComponent; AssistantPage { darkMode: window.darkMode; onAddSources: importer.openChooser(); onOpenSource: function(fileId, anchor) { window.openReader(fileId, anchor) } onOpenSettings: window.showSettings(); onExecutionDraftRequested: function(draft) { window.showExecution(draft) } } }
+    Component {
+        id: executionComponent
+        ExecutionPage {
+            darkMode: window.darkMode
+            onExportReport: function(title,body) { productivityDialog.openDraft(title,body) }
+        }
+    }
+    Component { id: assistantComponent; AssistantPage {
+        darkMode: window.darkMode
+        pendingInputs: window.composerDrafts
+        onImportPathsRequested: function(paths) { importer.prepare(paths) }
+        onPrepareTask: function(title) { window.showTask(title) }
+        onShowProject: window.showExecution()
+        onManageProject: function(request) {
+            window.showExecution()
+            if (stack.currentItem.manageProjects) stack.currentItem.manageProjects(request)
+        }
+        onExportAnswer: function(title,body) { if (body) productivityDialog.openDraft(title,body); else productivityDialog.open() }
+        onPrepareCommunication: function(kind,source) { integrationsDialog.prepareDraft(kind,source) }
+         onAddSources: importer.openChooser(); onOpenSource: function(fileId, anchor) { window.openReader(fileId, anchor) } onOpenSettings: window.showSettings(); onExecutionDraftRequested: function(draft) { window.showExecution(draft) } } }
 
     ImportDialog { id: importer; darkMode: window.darkMode; onImportStarted: { preferences.onboardingComplete = true; activity.open() } }
     ActivityDrawer { id: activity; darkMode: window.darkMode; width: Math.min(440, window.width * 0.6); height: window.height; edge: Qt.RightEdge }
@@ -301,6 +341,8 @@ ApplicationWindow {
             Button { text: "×"; Accessible.name: "Dismiss notification"; onClicked: window.toastMessage = "" }
         }
     }
+    Shortcut { sequence: "Ctrl+Shift+A"; onActivated: if (!assistantCoordinator.active) window.showAssistant("",true) }
+    Shortcut { sequence: "Ctrl+Shift+W"; onActivated: window.showExecution() }
     Shortcut { sequence: "Ctrl+K"; onActivated: window.openCommands() }
     Shortcut { sequence: "Ctrl+F"; onActivated: { window.showLibrary(""); if (stack.currentItem.focusSearch) stack.currentItem.focusSearch() } }
     Shortcut { sequence: "Ctrl+N"; onActivated: { window.showNotes(); if (stack.currentItem.createNote) stack.currentItem.createNote() } }
@@ -312,7 +354,11 @@ ApplicationWindow {
         contentItem: ColumnLayout {
             EllaTextField { id: commandSearch; tokens: theme; Layout.fillWidth: true; placeholderText: "Search commands…"; onAccepted: { window.showLibrary(text); commands.close() } }
             Repeater {
-                model: [{label:"Search your library",key:"Ctrl+F",action:"library"},{label:"Add sources",key:"Ctrl+O",action:"import"},{label:"New note",key:"Ctrl+N",action:"note"},{label:"Scan watched folders",key:"",action:"scan"},{label:"Appearance and settings",key:"",action:"settings"}]
+                model: [{label:"New chat",key:"Ctrl+Shift+A",action:"chat"},
+                        {label:"Projects and tasks",key:"Ctrl+Shift+W",action:"workspace"},
+                        {label:"Drafts and connections",key:"",action:"drafts"},
+                        {label:"Organize files and create documents",key:"",action:"files"},
+                        {label:"Review memory",key:"",action:"memory"},{label:"Search your library",key:"Ctrl+F",action:"library"},{label:"Add sources",key:"Ctrl+O",action:"import"},{label:"New note",key:"Ctrl+N",action:"note"},{label:"Scan watched folders",key:"",action:"scan"},{label:"Appearance and settings",key:"",action:"settings"}]
                 delegate: ItemDelegate {
                     required property var modelData
                     Layout.fillWidth: true; visible: modelData.label.toLowerCase().indexOf(commandSearch.text.toLowerCase()) >= 0
@@ -320,6 +366,11 @@ ApplicationWindow {
                     onClicked: {
                         commands.close()
                         if (modelData.action === "import") importer.openChooser()
+                        else if (modelData.action === "workspace") window.showExecution()
+                        else if (modelData.action === "chat") window.showAssistant("",true)
+                        else if (modelData.action === "memory") window.showAssistant("",false,true)
+                        else if (modelData.action === "drafts") integrationsDialog.open()
+                        else if (modelData.action === "files") productivityDialog.open()
                         else if (modelData.action === "note") { window.showNotes(); if (stack.currentItem.createNote) stack.currentItem.createNote() }
                         else if (modelData.action === "scan") { libraryService.scanNow(); activity.open() }
                         else if (modelData.action === "settings") window.showSettings()

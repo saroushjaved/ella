@@ -299,3 +299,101 @@ def test_a_failed_planner_falls_back_once_without_review():
     assert results[-1]["route_reason"] == "hybrid_failed"
     assert results[-1]["external_attempt"] is True
     assert len(transport.tasks) == 1
+
+
+@pytest.mark.parametrize("prompt,selection,expected", [
+    ("Hello", "auto", "local"),
+    ("Review an architecture", "auto", "hybrid"),
+    ("Review an architecture", "local", "local"),
+    ("Hello", "hybrid", "hybrid"),
+    ("Review our attached report", "hybrid", "local"),
+    ("Analyze /home/example/app", "auto", "local"),
+    ("Review x@example.org", "hybrid", "local"),
+    ("Review my confidential draft", "auto", "local"),
+    ("Review p\u200bassword", "hybrid", "local"),
+    ("Review this file C:\\Work\\file", "auto", "local"),
+])
+def test_capability_policy(prompt, selection, expected):
+    from localforge.integration.assistant_routing import choose_route
+    options = standalone_chat()["options"]
+    options["route"] = selection
+    assert choose_route("hybrid", prompt, [], [], options).provider == expected
+    assert choose_route("local", prompt, [], [], options).provider == "local"
+    if expected == "local" and prompt != "Hello":
+        assert choose_route("cloud", prompt, [], [], options).provider == "blocked"
+
+
+def test_history_trimmed_in_pairs_and_still_private():
+    from localforge.integration.assistant_provider import RESERVE_TOKENS, WINDOW_TOKENS
+    request = standalone_chat()
+    request["options"]["history"] = [{"role": "user", "text": "案" * 5000},
+                                      {"role": "assistant", "text": "案" * 5000},
+                                      {"role": "user", "text": "Recent"},
+                                      {"role": "assistant", "text": "OK"}]
+    request["options"]["style"]["length"] = "short"
+    transport = LoopbackFixture()
+    transport.citations = []
+    engine = AssistantEngine(make_provider(Planner(), transport), io.BytesIO())
+    engine.handle(request)
+    deadline = time.monotonic() + 2
+    while engine.active and time.monotonic() < deadline:
+        time.sleep(.01)
+    terminal = json.loads(engine.out.getvalue().splitlines()[-1])
+    assert terminal["provider"] == "local"
+    assert terminal["external_attempt"] is False
+    assert terminal["history_pairs_trimmed"] == 1
+    assert terminal["input_bytes"] + terminal["max_output_tokens"] + RESERVE_TOKENS <= WINDOW_TOKENS
+    assert terminal["max_output_tokens"] == 1024
+    assert transport.payload["conversation"] == request["options"]["history"][2:]
+
+
+def test_large_evidence_fails_instead_of_dropping_or_forwarding_sources():
+    request = standalone_chat()
+    request["options"]["intent"] = "library"
+    request["contexts"] = [{**CONTEXT[0], "text": "案" * 4096}]
+    transport = LoopbackFixture()
+    engine = AssistantEngine(make_provider(Planner(), transport), io.BytesIO())
+    engine.handle(request)
+    deadline = time.monotonic() + 2
+    while engine.active and time.monotonic() < deadline:
+        time.sleep(.01)
+    terminal = json.loads(engine.out.getvalue().splitlines()[-1])
+    assert terminal["code"] == "context_budget_exceeded"
+    assert terminal["external_attempt"] is False
+    assert not transport.tasks
+
+
+def test_unavailable_worker_has_no_external_attempt_and_no_fallback_call():
+    def offline(cancel):
+        raise AssistantProviderError("worker_unavailable")
+
+    transport = LoopbackFixture()
+    provider = make_provider(Planner(), transport)
+    provider.wait_ready = offline
+    engine = AssistantEngine(provider, io.BytesIO())
+    engine.handle(standalone_chat())
+    deadline = time.monotonic() + 2
+    while engine.active and time.monotonic() < deadline:
+        time.sleep(.01)
+    terminal = json.loads(engine.out.getvalue().splitlines()[-1])
+    assert terminal["code"] == "worker_unavailable"
+    assert terminal["external_attempt"] is False
+    assert not transport.tasks
+
+
+def test_missing_cli_still_allows_local_fallback(monkeypatch):
+    from localforge.integration import astra_planner
+
+    monkeypatch.setattr(astra_planner.shutil, "which", lambda _: None)
+    monkeypatch.setattr(astra_planner.Path, "is_file", lambda _: False)
+    transport = LoopbackFixture()
+    transport.citations = []
+    engine = AssistantEngine(make_provider(astra_planner.AstraPlanner(), transport), io.BytesIO())
+    engine.handle(standalone_chat())
+    deadline = time.monotonic() + 2
+    while engine.active and time.monotonic() < deadline:
+        time.sleep(.01)
+    terminal = json.loads(engine.out.getvalue().splitlines()[-1])
+    assert terminal["route_reason"] == "hybrid_failed"
+    assert terminal["provider"] == "local"
+    assert len(transport.tasks) == 1

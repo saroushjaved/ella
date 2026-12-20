@@ -22,6 +22,7 @@
 #include <QSqlError>
 #include <QSqlRecord>
 #include <QSettings>
+#include <QStringConverter>
 #include <QVariant>
 #include <QTextStream>
 #include <QUrl>
@@ -843,7 +844,7 @@ QVariantList FileListModel::recentOpenedSources(int limit) const
                f.extension,
                MAX(re.created_at) AS last_opened
         FROM retrieval_events re
-        LEFT JOIN files f ON f.id = re.file_id
+        JOIN scoped_files f ON f.id = re.file_id
         WHERE re.event_type IN ('opened_source', 'result_opened')
           AND re.file_id IS NOT NULL
         GROUP BY re.file_id
@@ -1220,12 +1221,17 @@ QString FileListModel::fileUrlById(int fileId) const
     return path.isEmpty()?QString():QUrl::fromLocalFile(path).toString();
 }
 
+bool FileListModel::supportsTextPreview(const QString& mimeType,const QString& extension) const
+{
+    return ContentExtractor::supportsTextPreview(mimeType,extension);
+}
+
 QString FileListModel::readTextFileById(int fileId) const
 {
     const QVariantMap details=m_repository.getFileDetails(fileId);
     const QString path=details.value("path").toString();
     const QString extension=QFileInfo(path).suffix().toLower();
-    if(extension=="docx" || extension=="pptx") {
+    if(extension=="docx" || extension=="pptx" || extension=="xlsx" || extension=="html" || extension=="htm") {
         QSqlQuery query(DatabaseManager::instance().database());
         query.prepare("SELECT content_text FROM file_content_fts WHERE file_id=?"); query.addBindValue(fileId);
         if(query.exec() && query.next()) return query.value(0).toString();
@@ -1235,7 +1241,10 @@ QString FileListModel::readTextFileById(int fileId) const
     if(!file.open(QIODevice::ReadOnly)) return QStringLiteral("Unable to read source: ")+file.errorString();
     constexpr qint64 max=2*1024*1024;
     QByteArray bytes=file.read(max+1); const bool truncated=bytes.size()>max;
-    QString text=QString::fromUtf8(bytes.left(max));
+    QStringDecoder decoder(QStringConverter::encodingForData(bytes).value_or(QStringConverter::Utf8));
+    QString text=decoder.decode(bytes.left(max));
+    if (decoder.hasError()) text=QString::fromLocal8Bit(bytes.left(max));
+    text.replace("\r\n","\n").replace('\r','\n');
     if(truncated)text+=QStringLiteral("\n\n[Preview truncated to 2 MB]");
     return text;
 }
@@ -1889,5 +1898,5 @@ QString FileListModel::buildAnnotatedTextHtml(int fileId, const QString& plainTe
     }
 
     html.replace("\n", "<br>");
-    return html;
+    return "<span style=\"white-space:pre-wrap\">"+html+"</span>";
 }

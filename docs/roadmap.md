@@ -1,5 +1,9 @@
 # ELLA roadmap
 
+The owner accepted Phases 0–11 as complete. Phase 12 began with the [local Qwen personal-assistant check](phase-12-local-qwen.md). [Scenarios 2–8](phase-12-scenarios-2-8.md) have been exercised with local inputs. Live LocalForge execution remains blocked. The [future enhancements](personal-assistant-roadmap.md#future-enhancements) are outside the current scope.
+
+The [personal assistant roadmap](personal-assistant-roadmap.md) and [status dashboard](implementation-status.md) describe the current implementation. The numbered sections below preserve the earlier consolidation and engine milestones.
+
 ## 1. Repository consolidation — complete in this migration
 
 - Preserve the existing ELLA Git history and root application layout.
@@ -38,3 +42,7 @@
 - Require explicit policies for scheduled or proactive actions.
 
 Engine M11/release acceptance remains in progress. Repository movement does not transfer qualification to the changed location/build or resolve repair limitations.
+
+## Personal assistant implementation
+
+Use the [master implementation milestones](personal-assistant-roadmap.md) for current work. Earlier scope and qualification records above remain historical.

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import io
+import json
 import os
 import subprocess
 from datetime import UTC, datetime
@@ -113,6 +115,66 @@ def test_init_admits_clean_repository_and_persists_same_operation_once(control):
         assert store.get_project(project.id) == project
 
     asyncio.run(scenario())
+
+
+def test_desktop_draft_review_never_executes_or_accepts_mutation_flags(control):
+    from localforge.integration.draft_import import run
+
+    service, store, owner, repository = control
+    uid = str(uuid4())
+    payload = {"reviewId": uid, "stateRoot": str(owner.state_root),
+               "objective": "Private fixture", "repository": str(repository)}
+    decision = {"reviewId": uid, "confirmed": True}
+    calls = []
+
+    def send(endpoint, message, *, timeout_seconds):
+        assert endpoint == owner.pipe_endpoint
+        assert timeout_seconds == 30
+        calls.append(message.command)
+        return asyncio.run(service.handle(message))
+
+    def submit(*frames):
+        source = io.BytesIO(b"".join(json.dumps(frame).encode() + b"\n" for frame in frames))
+        sink = io.BytesIO()
+        code = run(source, sink, send)
+        assert b"Private fixture" not in sink.getvalue()
+        return code, [json.loads(line) for line in sink.getvalue().splitlines()]
+
+    for override in ({"enable_supervisor": True}, {"create_repo": True}, {"command": "build"},
+                     {"repository": "relative"}, {"repository": str(owner.state_root)},
+                     {"repository": str(repository / ".." / "repository")}, {"objective": "\u202ehello"}):
+        assert submit(payload | override, decision)[0] == 1
+    assert calls == []
+    for reply in (None, {"confirmed": True}, decision | {"reviewId": str(uuid4())},
+                  decision | {"confirmed": 1}, decision | {"plan": {}}):
+        frames = [payload] if reply is None else [payload, reply]
+        assert submit(*frames)[0] == 1
+        assert calls.pop() == "projects" and not calls
+    assert store.database.fetch_one("SELECT count(*) FROM control_operations")[0] == 0
+    assert _git(repository, "for-each-ref", "refs/localforge") == ""
+    code, results = submit(payload, decision)
+    assert (code, calls) == (0, ["projects", "init", "status", "inspect"])
+    assert results == [{"state": "ready", "reviewId": uid, "head": _git(repository, "rev-parse", "HEAD")},
+                       {"state": "saved", "reviewId": uid}]
+    project = store.get_project(UUID(uid))
+    assert project.objective == payload["objective"]
+    assert project.status is ProjectStatus.DRAFT and not project.supervisor_policy.enabled
+    assert store.database.fetch_one("SELECT count(*) FROM tasks")[0] == 0
+
+
+def test_reviewed_admission_rejects_head_changes_and_extra_flags(control):
+    service, store, _, repository = control
+    args = {"repository": str(repository), "objective": "Private fixture",
+            "reviewed_head": _git(repository, "rev-parse", "HEAD")}
+    for override in ({"enable_supervisor": True}, {"create_repo": True},
+                     {"plan": {}}, {"reviewed_head": None}):
+        response = asyncio.run(service.handle(_request("init", arguments=args | override)))
+        assert response.error_type == "invalid_arguments"
+    _git(repository, "commit", "--allow-empty", "-m", "changed")
+    rejected = asyncio.run(service.handle(_request("init", arguments=args)))
+    assert rejected.status == "failed"
+    assert store.database.fetch_one("SELECT count(*) FROM projects")[0] == 0
+    assert _git(repository, "for-each-ref", "refs/localforge") == ""
 
 
 def test_project_catalog_is_bounded_and_exposes_only_safe_summary(control):

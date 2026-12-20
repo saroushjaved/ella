@@ -1,6 +1,10 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
+#include <QLockFile>
+#include "core/PersonalWorkspace.h"
+#include "core/ProductivityService.h"
+#include "sync/IntegrationService.h"
 #include <QFile>
 #include <QFileInfo>
 #include <QFontDatabase>
@@ -155,6 +159,13 @@ int main(int argc, char *argv[])
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, profile);
     }
+    // Protect migrations, staged restores and owned processes for this profile.
+    QLockFile profileLock(QDir(AppConfig::appDataDirectory()).filePath("desktop.lock"));
+    profileLock.setStaleLockTime(0);
+    if (!profileLock.tryLock()) {
+        qCritical() << "ELLA cannot lock the profile. Close the other instance or check folder permissions.";
+        return 2;
+    }
     initializeLogging();
     const QString fontRoot = QStringLiteral(":/qt/qml/SecondBrain/src/ui/assets/fonts/");
     for (const auto& fontFile : {QStringLiteral("Inter.ttf"), QStringLiteral("Lora.ttf")}) {
@@ -162,6 +173,11 @@ int main(int argc, char *argv[])
             qWarning() << "Could not load bundled font" << fontFile;
     }
 
+#ifdef Q_OS_WIN
+    // The offscreen platform does not enumerate system icon fonts.
+    if (QGuiApplication::platformName()=="offscreen")
+        QFontDatabase::addApplicationFont(QDir(qEnvironmentVariable("WINDIR")).filePath("Fonts/segmdl2.ttf"));
+#endif
     const QString appDir = QCoreApplication::applicationDirPath();
     const QString qmlDir = QDir(appDir).filePath(QStringLiteral("qml"));
 
@@ -173,8 +189,9 @@ int main(int argc, char *argv[])
 
     QString restoreError;
     if (!WorkspaceService::applyPendingRestore(&restoreError)) {
-        qCritical() << restoreError;
-        return -1;
+        // Restore uses a single atomic database replacement. A failed
+        // attempt leaves the current library available for normal startup.
+        qWarning() << restoreError;
     }
     if (!DatabaseManager::instance().initialize()) {
         qCritical() << "ELLA startup failed during database initialization:"
@@ -184,8 +201,14 @@ int main(int argc, char *argv[])
 
     ComponentManager componentManager;
     WorkspaceService workspaceService;
+    workspaceService.setRestoreWarning(restoreError);
+    ProductivityService productivityService;
+    IntegrationService integrationService;
+    PersonalWorkspace personalWorkspace;
     AssistantService assistantService;
     AssistantCoordinator assistantCoordinator(&assistantService);
+    QObject::connect(&personalWorkspace, &PersonalWorkspace::projectChanged,
+                     &assistantCoordinator, &AssistantCoordinator::projectChanged);
     ExecutionService executionService;
     FileListModel fileListModel;
     NoteManager noteManager;
@@ -239,6 +262,9 @@ int main(int argc, char *argv[])
     }
     engine.setImportPathList(importPaths);
     engine.rootContext()->setContextProperty("fileListModel", &fileListModel);
+    engine.rootContext()->setContextProperty("productivityService", &productivityService);
+    engine.rootContext()->setContextProperty("integrationService", &integrationService);
+    engine.rootContext()->setContextProperty("personalWorkspace", &personalWorkspace);
     engine.rootContext()->setContextProperty("workspaceService", &workspaceService);
     engine.rootContext()->setContextProperty("assistantService", &assistantService);
     engine.rootContext()->setContextProperty("assistantCoordinator", &assistantCoordinator);
@@ -255,8 +281,7 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty("applicationScreenshotDark", screenshotDark);
     engine.rootContext()->setContextProperty("applicationStartupPage", screenshotPage);
     engine.rootContext()->setContextProperty("applicationStartupFileId", screenshotFileId);
-    engine.rootContext()->setContextProperty("workspaceBoardSettingsUrl",
-        QUrl::fromLocalFile(QDir(AppConfig::appDataDirectory()).filePath(QStringLiteral("workspace-board.ini"))));
+    QObject::connect(&libraryService, &LibraryService::filesChanged, &personalWorkspace, &PersonalWorkspace::refresh);
 
     QObject::connect(
         &engine,

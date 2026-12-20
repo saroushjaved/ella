@@ -11,14 +11,19 @@ from urllib.parse import urlsplit
 
 from localforge.models.openai_compatible import AsyncHttpJsonTransport
 
-from .assistant_provider import AssistantProviderError, UrllibJsonTransport
+from .assistant_provider import AssistantProviderError
 
 WORKER_MODEL = "Qwen3.5-9B-Q4_K_M"
 
 
-class QwenTransport(UrllibJsonTransport):
+class RejectRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        raise AssistantProviderError("provider_redirect_denied")
+
+
+class QwenTransport:
     def __init__(self, base_url: str, token: str):
-        super().__init__(loopback_only=True)
+        self.opener = urllib.request.build_opener(RejectRedirects(), urllib.request.ProxyHandler({}))
         parsed = urlsplit(base_url)
         if (not token or parsed.hostname != "127.0.0.1" or not parsed.port
                 or base_url != f"http://127.0.0.1:{parsed.port}/v1"):
@@ -39,6 +44,16 @@ class QwenTransport(UrllibJsonTransport):
             try:
                 with self.opener.open(request, timeout=2) as response:
                     if response.status == 200:
+                        data = response.read(65537)
+                        if len(data) > 65536:
+                            raise AssistantProviderError("worker_identity")
+                        try:
+                            models = json.loads(data)["data"]
+                        except (ValueError, KeyError, TypeError, RecursionError):
+                            raise AssistantProviderError("worker_identity") from None
+                        if not isinstance(models, list) or not any(
+                                isinstance(item, dict) and item.get("id") == WORKER_MODEL for item in models):
+                            raise AssistantProviderError("worker_identity")
                         return
             except urllib.error.HTTPError as exc:
                 if exc.code != 503:
@@ -54,18 +69,22 @@ class QwenTransport(UrllibJsonTransport):
         system, user = document["messages"]
         excerpts = json.loads(user["content"])["excerpts"]
         citation_schema = {"type": "array", "items": {"type": "string"}}
+        instructions = system["content"] + " Keep private memory records out of the answer."
         if excerpts:
+            instructions += (
+                " Paraphrase the evidence concisely in your own words. Use the exact id field "
+                "from each relevant excerpt for citations. If evidence is insufficient, say so and cite the excerpts you checked."
+            )
             citation_schema["minItems"] = 1
             citation_schema["maxItems"] = len(excerpts)
             citation_schema["items"]["enum"] = [item["id"] for item in excerpts]
+        else:
+            citation_schema["maxItems"] = 0
         schema = {"type": "object", "required": ["answer", "citations"],
                   "additionalProperties": False, "properties": {
-                      "answer": {"type": "string"},
+                      "answer": {"type": "string", "minLength": 1},
                       "citations": citation_schema,
                   }}
-        instructions = (system["content"] + " Paraphrase the evidence concisely in your own words. "
-                        "Keep private memory records out of the answer. Use the exact id field "
-                        "from each relevant excerpt for citations. If evidence is insufficient, say so and cite the excerpts you checked.")
         document = {**document, "messages": [{**system, "content": instructions}, user],
                     "response_format": {"type": "json_object", "schema": schema}}
         headers = {**headers, "Authorization": "Bearer " + self.token}

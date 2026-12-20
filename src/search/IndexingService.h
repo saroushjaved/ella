@@ -7,6 +7,8 @@
 #include <QQueue>
 #include <QSet>
 #include <QVariantMap>
+#include <atomic>
+#include <memory>
 
 class IndexingService : public QObject
 {
@@ -14,6 +16,7 @@ class IndexingService : public QObject
 
 public:
     explicit IndexingService(QObject* parent = nullptr);
+    ~IndexingService() override;
 
     void scheduleIncremental(const QList<FileRecord>& files);
     void reindexFile(const FileRecord& file, bool force);
@@ -40,7 +43,9 @@ private:
 
     QQueue<QueueItem> m_queue;
     QSet<int> m_queuedFileIds;
+    int m_activeFileId = -1;
     bool m_running = false;
+    std::shared_ptr<std::atomic_bool> m_cancelActive;
     bool m_paused = false;
     int m_total = 0;
     int m_processed = 0;

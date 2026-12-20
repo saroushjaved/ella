@@ -5,6 +5,7 @@
 #include "models/FileListModel.h"
 #include "search/ContentExtractor.h"
 #include "search/IndexingService.h"
+#include "search/SemanticSearchService.h"
 #include "library/LibraryService.h"
 
 #include <QDateTime>
@@ -16,6 +17,8 @@
 #include <QSqlQuery>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QtCore/private/qzipwriter_p.h>
+#include <iostream>
 
 class MemoryBrowserTests : public QObject
 {
@@ -46,6 +49,11 @@ private slots:
     void libraryJobs_MoveIdentityDuplicateReviewAndUndo();
     void libraryPreview_ExcludesFolders();
     void hybridSearch_FusesRanksAndKeepsPassageAnchor();
+    void workbookExtraction_RetainsRowsAndRejectsInvalidData();
+    void presentationExtraction_HonorsOrderAndRejectsPartialText();
+    void libraryImport_IndexesEngineeringAndHtmlWithLocations();
+    void indexCancellation_PreservesCommittedContent();
+    void semanticProvider_ChecksSourcesAndRecovers();
 
 private:
     void clearTables();
@@ -898,5 +906,209 @@ void MemoryBrowserTests::hybridSearch_FusesRanksAndKeepsPassageAnchor()
     QCOMPARE(item.value("searchAnchor").toMap().value("passageOrdinal").toInt(),2);
 }
 
-QTEST_GUILESS_MAIN(MemoryBrowserTests)
+void MemoryBrowserTests::presentationExtraction_HonorsOrderAndRejectsPartialText()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    auto extract = [&](bool invalid) {
+        const auto path = dir.filePath(invalid ? "bad.pptx" : "ok.pptx");
+        QZipWriter zip(path);
+        zip.addFile("ppt/presentation.xml",QByteArray(
+            R"(<presentation xmlns:r="urn:rel"><sldIdLst><sldId id="256" r:id="b"/><sldId id="257" r:id="a"/></sldIdLst></presentation>)"));
+        zip.addFile("ppt/_rels/presentation.xml.rels",QByteArray(
+            R"(<Relationships><Relationship Id="a" Target="slides/slide1.xml" Type="urn:rel/slide"/>)"
+            R"(<Relationship Id="b" Target="/ppt/slides/slide3.xml" Type="urn:rel/slide"/></Relationships>)"));
+        zip.addFile("ppt/slides/slide1.xml",QByteArray(invalid ? "<!DOCTYPE p><p><t>Ignored</t></p>" : "<p><t>Second</t></p>"));
+        zip.addFile("ppt/slides/slide2.xml",QByteArray("<p><t>Unused</t></p>"));
+        zip.addFile("ppt/slides/slide3.xml",QByteArray("<p><t>First</t></p>"));
+        zip.close();
+        return ContentExtractor().extract(path,{},"pptx");
+    };
+    const auto result = extract(false);
+    QVERIFY2(result.error.isEmpty(),qPrintable(result.error));
+    QCOMPARE(result.passages.size(),2);
+    QCOMPARE(result.passages.first().toMap().value("text").toString(),QString("First"));
+    QCOMPARE(result.passages.last().toMap().value("locator").toString(),QString("Slide 2"));
+    QVERIFY(!result.text.contains("Unused"));
+    const auto rejected = extract(true);
+    QVERIFY(!rejected.error.isEmpty() && rejected.text.isEmpty() && rejected.passages.isEmpty());
+}
+
+void MemoryBrowserTests::workbookExtraction_RetainsRowsAndRejectsInvalidData()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto path=dir.filePath("timing.xlsx");
+    const QByteArray worksheet=R"(<worksheet><sheetData>
+        <row r="1"><c r="A1" t="s"><v>0</v></c><c r="C1" t="inlineStr"><is><t>Timing</t></is></c></row>
+        <row r="8"><c r="B8"><f>HiddenFormula()</f><v>-0.152</v></c><c t="b"><v>1</v></c></row>
+        </sheetData></worksheet>)";
+    auto write=[&](QByteArray sheet) {
+        QZipWriter zip(path);
+        zip.addFile("xl/workbook.xml",QByteArray(R"(<workbook xmlns:r="urn:rel"><sheets><sheet name="Implementation" r:id="s2"/></sheets></workbook>)"));
+        zip.addFile("xl/_rels/workbook.xml.rels",QByteArray(R"(<Relationships><Relationship Id="s2" Target="worksheets/sheet2.xml"/></Relationships>)"));
+        zip.addFile("xl/sharedStrings.xml",QByteArray(R"(<sst><si><r><t>Worst</t></r><r><t>Slack</t></r></si></sst>)"));
+        zip.addFile("xl/worksheets/sheet2.xml",sheet);
+        zip.close();
+    };
+    write(worksheet);
+    ContentExtractor extractor;
+    auto result=extractor.extract(path,{}, "XLSX");
+    QVERIFY2(result.error.isEmpty(),qPrintable(result.error));
+    QCOMPARE(result.passages.size(),2);
+    QCOMPARE(result.passages[0].toMap().value("text").toString(),QString("WorstSlack\t\tTiming"));
+    const auto row=result.passages[1].toMap();
+    QCOMPARE(row.value("locator").toString(),QString("Implementation · Row 8"));
+    QCOMPARE(row.value("cells").toStringList(),QStringList({"","-0.152","TRUE"}));
+    QVERIFY(!result.text.contains("HiddenFormula"));
+    IndexingService index;
+    LibraryService library;
+    library.setIndexingService(&index);
+    library.startImport({dir.path()},{},false);
+    QTRY_VERIFY_WITH_TIMEOUT(!library.activity().value("running").toBool(),10000);
+    QTRY_VERIFY_WITH_TIMEOUT(!index.status().value("running").toBool() && index.status().value("queued").toInt()==0,10000);
+    QCOMPARE(countRows("SELECT count(*) FROM passages WHERE anchor_type='row' AND locator='Implementation · Row 8'"),1);
+    FileListModel model;
+    const int id=FileRepository().getFileDetailsByPath(path).value("id").toInt();
+    QCOMPARE(model.readTextFileById(id),result.text);
+    for (const QByteArray& invalid:{QByteArray(worksheet).replace("A1","XFE1"),
+                                   QByteArray(worksheet).replace("<v>0</v>","<v>4</v>"),
+                                   QByteArray("<!DOCTYPE worksheet>")+worksheet,
+                                   QByteArray(worksheet).replace("</worksheet>","")}) {
+        write(invalid);
+        const auto failed=extractor.extract(path,{},"xlsx");
+        QVERIFY(!failed.error.isEmpty());
+        QVERIFY(failed.passages.isEmpty() && failed.text.isEmpty());
+    }
+}
+
+void MemoryBrowserTests::libraryImport_IndexesEngineeringAndHtmlWithLocations()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto html=writeTextFile(dir.filePath("paper.html"),"<html><head><style>secretStyle</style></head><body>"
+        "<h1>Clock &amp; Reset</h1><!-- secretComment --><script>secretScript()</script>"
+        "<img src='https://invalid.test/ignored.png'><p>Delay &#x3c; 4 ns</p></body></html>");
+    const auto visible=ContentExtractor().extract(html,{},"html");
+    QVERIFY2(visible.text.contains("Clock & Reset") && visible.text.contains("Delay < 4 ns"),qPrintable(visible.text));
+    QVERIFY(!visible.text.contains("secret") && !visible.text.contains("invalid.test"));
+    for (const QString& ext:QStringList{"cpp","h","qml","sv","svh","vhd","vhdl","xdc","rpt","log","m","py","tcl","cmake"})
+        QVERIFY(!writeTextFile(dir.filePath("fixture."+ext),"RepeatedTimingKeyword\n").isEmpty());
+    const auto path=writeTextFile(dir.filePath("long.json"),QString(6500,'A')+"\nLastNeedle\n");
+    auto text=ContentExtractor().extract(path,{},"json");
+    QVERIFY(text.passages.size()>=3);
+    for(const auto& value:text.passages) {
+        const auto item=value.toMap();
+        const auto begin=item.value("charStart").toInt();
+        const auto end=item.value("charEnd").toInt();
+        QVERIFY(end>begin && end-begin<=3000);
+        QCOMPARE(item.value("text").toString(),text.text.mid(begin,end-begin));
+    }
+    IndexingService index;
+    LibraryService library;
+    library.setIndexingService(&index);
+    library.startImport({dir.path()},{},false);
+    QTRY_VERIFY_WITH_TIMEOUT(!library.activity().value("running").toBool(),10000);
+    QTRY_VERIFY_WITH_TIMEOUT(!index.status().value("running").toBool() && index.status().value("queued").toInt()==0,10000);
+    QCOMPARE(index.status().value("failed").toInt(),0);
+    QCOMPARE(countRows("SELECT count(*) FROM files"),16);
+    QCOMPARE(countRows("SELECT count(*) FROM file_content_fts WHERE file_content_fts MATCH 'secretScript'"),0);
+    const auto matches=FileRepository().queryFiles("RepeatedTimingKeyword",-1,{},{},{},{},{"sv","rpt"},{},{},{},{},"name",true);
+    QCOMPARE(matches.size(),2);
+    QCOMPARE(matches.first().searchAnchor.value("locator").toString(),QString("Line 1"));
+    QCOMPARE(countRows("SELECT count(*) FROM passage_fts WHERE passage_fts MATCH 'LastNeedle'"),1);
+}
+
+void MemoryBrowserTests::indexCancellation_PreservesCommittedContent()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    FileRepository repository;
+    const auto path=writeTextFile(dir.filePath("source.txt"),"original evidence");
+    QVERIFY(repository.addFile(path,{},{},{},{},{},{},{},{}));
+    const auto file=repository.queryFiles({},-1,{},{},{},{},{},{},{},{},{},"name",true).first();
+    IndexingService index;
+    index.reindexFile(file,true);
+    QTRY_VERIFY_WITH_TIMEOUT(!index.status().value("running").toBool(),10000);
+    QVERIFY(!writeTextFile(path,QString(500000,'x')).isEmpty());
+    index.reindexFile(file,true);
+    index.cancel();
+    QTRY_VERIFY_WITH_TIMEOUT(!index.status().value("running").toBool(),10000);
+    QCOMPARE(countRows("SELECT count(*) FROM index_jobs WHERE status='cancelled'"),1);
+    QCOMPARE(countRows("SELECT count(*) FROM passage_fts WHERE passage_fts MATCH 'original'"),1);
+}
+
+void MemoryBrowserTests::semanticProvider_ChecksSourcesAndRecovers()
+{
+    const auto prior = qgetenv("ELLA_SEMANTIC_HELPER_PATH");
+    const auto priorDeadline = qgetenv("ELLA_SEMANTIC_REQUEST_MS");
+    const auto restore = qScopeGuard([&] {
+        qputenv("ELLA_SEMANTIC_HELPER_PATH", prior);
+        qputenv("ELLA_SEMANTIC_REQUEST_MS", priorDeadline);
+    });
+    qputenv("ELLA_SEMANTIC_HELPER_PATH", QCoreApplication::applicationFilePath().toUtf8());
+    qputenv("ELLA_SEMANTIC_REQUEST_MS", "1500");
+    QSqlQuery q(DatabaseManager::instance().database());
+    QVERIFY(q.exec("INSERT INTO files(path,name,status) VALUES('fixture','fixture',0)"));
+    const auto fileId = q.lastInsertId().toLongLong();
+    QVERIFY(q.exec(QString("INSERT INTO passages(file_id,ordinal,text,locator,char_start) VALUES(%1,1,'evidence','Line 31',512)").arg(fileId)));
+    const auto id = q.lastInsertId().toLongLong();
+    QJsonObject hit{{"fileId",fileId},{"passageId",id},{"text","evidence"},{"passageOrdinal",1},{"locator","untrusted"},{"score",0.8}};
+    const auto query = QString::fromUtf8(QJsonDocument(QJsonArray{hit,hit}).toJson(QJsonDocument::Compact));
+    SemanticSearchService helper;
+    QSignalSpy ready(&helper, &SemanticSearchService::resultsReady);
+    QSignalSpy rebuilt(&helper, &SemanticSearchService::indexFinished);
+    QVERIFY(helper.available());
+    QCOMPARE(helper.search(QString(5000,'z')), quint64(0));
+    QVERIFY(helper.search(query));
+    QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, 5000);
+    const auto hits = ready.takeFirst().at(2).toList();
+    QCOMPARE(hits.size(), 1);
+    const auto anchor = hits.first().toMap().value("anchor").toMap();
+    QCOMPARE(anchor.value("locator").toString(), QString("Line 31"));
+    QCOMPARE(anchor.value("charStart").toInt(), 512);
+    QVERIFY(q.exec("UPDATE passages SET text='edited'"));
+    QVERIFY(helper.search(query));
+    QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, 5000);
+    QVERIFY(ready.takeFirst().at(2).toList().isEmpty());
+    QVERIFY(helper.search("hang"));
+    QVERIFY(helper.rebuildIndex());
+    helper.cancel();
+    QCOMPARE(ready.count(), 1);
+    QVERIFY(ready.takeFirst().at(3).toString().contains("cancelled"));
+    QVERIFY(!rebuilt.takeFirst().first().toBool());
+    QVERIFY(helper.search("malformed"));
+    QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, 5000);
+    QVERIFY(ready.takeFirst().at(3).toString().contains("invalid"));
+    QVERIFY(helper.search("hang"));
+    QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, 5000);
+    QVERIFY(ready.takeFirst().at(3).toString().contains("timed out"));
+    QVERIFY(helper.relatedPassages(int(fileId),1));
+    QVERIFY(helper.rebuildIndex());
+    QTRY_COMPARE_WITH_TIMEOUT(rebuilt.count(), 1, 5000);
+    QVERIFY(rebuilt.takeFirst().first().toBool());
+    QVERIFY(ready.takeFirst().at(3).toString().isEmpty());
+    QVERIFY(!helper.busy());
+}
+
+int main(int argc, char** argv)
+{
+    QCoreApplication app(argc, argv);
+    if (app.arguments().value(1) == "--database") {
+        // Deterministic, isolated stdio provider. No database or model access.
+        std::string line;
+        while (std::getline(std::cin, line)) {
+            const auto request = QJsonDocument::fromJson(QByteArray::fromStdString(line)).object();
+            const auto query = request.value("query").toString();
+            if (query == "hang") continue;
+            if (query == "malformed") { std::cout << "bad response" << std::endl; continue; }
+            QJsonObject reply{{"requestId",request.value("requestId")},
+                              {"results",QJsonDocument::fromJson(query.toUtf8()).array()}};
+            std::cout << QJsonDocument(reply).toJson(QJsonDocument::Compact).toStdString() << std::endl;
+        }
+        return 0;
+    }
+    MemoryBrowserTests tests;
+    return QTest::qExec(&tests, argc, argv);
+}
 #include "MemoryBrowserTests.moc"

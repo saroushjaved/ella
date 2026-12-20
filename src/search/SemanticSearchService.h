@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QQueue>
+#include <QTimer>
 #include <QVariantList>
 
 class QProcess;
@@ -35,7 +36,9 @@ private:
     quint64 enqueue(const QString& query, const QVariantMap& command, bool rebuild = false);
     void sendNext();
     void consumeOutput();
+    void stopProcess();
     void failAll(const QString& error);
+    QTimer m_deadline;
     QPointer<QProcess> m_process;
     QQueue<Request> m_queue;
     Request m_active;

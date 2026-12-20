@@ -20,6 +20,10 @@ class ExecutionService final : public QObject {
     Q_PROPERTY(bool conductorOwned READ conductorOwned NOTIFY conductorStateChanged)
     Q_PROPERTY(QVariantList projects READ projects NOTIFY projectsChanged)
     Q_PROPERTY(QVariantMap projectSnapshot READ projectSnapshot NOTIFY projectSnapshotChanged)
+    Q_PROPERTY(QString reviewText READ reviewText NOTIFY taskStateChanged)
+    Q_PROPERTY(QString telemetry READ telemetry NOTIFY taskStateChanged)
+    Q_PROPERTY(QVariantList history READ history NOTIFY taskStateChanged)
+    Q_PROPERTY(QVariantMap draftImport READ draftImport NOTIFY draftImportChanged)
 public:
     explicit ExecutionService(QObject* parent=nullptr);
     ~ExecutionService() override;
@@ -29,7 +33,7 @@ public:
     QString resultText() const { return m_result; }
     int progress() const { return m_progress; }
     bool available() const { return m_connection == "available"; }
-    bool active() const { return m_taskState == "running" || m_taskState == "cancelling"; }
+    bool active() const { return m_taskState == "running" || m_taskState == "cancelling" || m_taskState == "pausing"; }
     bool simulationMode() const { return m_simulationMode; }
     QString backendLabel() const { return m_simulationMode ? "Deterministic simulation" : "LocalForge project"; }
     QVariantMap configuration() const;
@@ -37,6 +41,18 @@ public:
     bool conductorOwned() const { return m_conductor.state()!=QProcess::NotRunning; }
     QVariantList projects() const { return m_projects; }
     QVariantMap projectSnapshot() const { return m_projectSnapshot; }
+    QString reviewText() const { return m_review; }
+    QString telemetry() const { return m_telemetry; }
+    QVariantList history() const { return m_history; }
+    QVariantMap draftImport() const { return m_draftImport; }
+    Q_INVOKABLE void reviewTaskImport(const QString& taskId);
+    Q_INVOKABLE void confirmTaskImport(const QString& reviewId, bool confirmed);
+    Q_INVOKABLE void discardTaskImport();
+    Q_INVOKABLE bool matchesObjective(const QString& text) const;
+    Q_INVOKABLE QString reviewEngineeringText(const QString& text) const;
+    Q_INVOKABLE void submitReview(const QString& draft, bool confirmed);
+    Q_INVOKABLE void observe();
+    Q_INVOKABLE void pause();
     Q_INVOKABLE void startSimulation(const QString& task, const QString& scenario);
     Q_INVOKABLE void startTask(const QString& task, const QString& scenario, bool confirmed);
     Q_INVOKABLE void cancel();
@@ -53,9 +69,26 @@ signals:
     void configurationChanged(); void conductorStateChanged();
     void projectsChanged();
     void projectSnapshotChanged();
+    void draftImportChanged();
+    void taskImported(const QString& projectId);
 private slots:
     void readOutput(); void processFinished(int, QProcess::ExitStatus); void timedOut(); void watchProjectSnapshot();
 private:
+    QVariantMap importSource(const QString& taskId) const;
+    void readImportReply();
+    void endImport(const QString& state, const QString& message);
+    bool importSaving() const { return m_draftImport.value("state") == "saving"; }
+    QProcess* m_importProcess = nullptr;
+    QTimer m_importTimer;
+    QVariantMap m_draftImport{{"state", "idle"}}, m_importSource;
+    QByteArray m_importBuffer;
+    void loadHistory();
+    void recordState(const QString& state);
+    void requestStop(const QString& kind);
+    void begin(const QString& action, const QString& task, const QString& scenario, bool confirmed);
+    void receiveSnapshot(const QJsonObject& value, const QString& requestId);
+    void stopConductor();
+    int timeoutMs() const { return m_simulationMode ? 1800 : 35000; }
     void ensureStarted(); void restartEndpoint(); void send(const QJsonObject&); void handle(const QJsonObject&); void failOnce(const QString&);
     QString nextId(const QString& prefix); void setTaskState(const QString&, const QString& = {}); void clearProjectSnapshot();
     QProcess m_process; QTimer m_timeout, m_snapshotWatch; QByteArray m_buffer; QString m_connection="starting";
@@ -65,5 +98,8 @@ private:
     QProcess m_conductor;
     QVariantList m_projects;
     QVariantMap m_projectSnapshot;
+    QVariantList m_history;
+    QString m_review, m_telemetry, m_operation, m_action, m_historyKey, m_helloId, m_stopId, m_recordId;
+    int m_version=-1;
     bool m_snapshotWatchRequest=false;
 };

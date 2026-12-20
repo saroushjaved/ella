@@ -206,16 +206,7 @@ Page {
         const mime = (fileDetails && fileDetails.mimeType ? fileDetails.mimeType : "").toLowerCase()
         const ext = normalizedExtension()
 
-        if (mime.startsWith("text/"))
-            return true
-
-        const knownTextExtensions = [
-            "txt", "md", "markdown", "log", "csv", "json", "xml", "yaml", "yml",
-            "ini", "cfg", "conf", "qml", "cpp", "cc", "c", "h", "hpp",
-            "js", "ts", "py", "java", "kt", "rs", "go", "sh", "bat"
-        ]
-
-        return knownTextExtensions.indexOf(ext) >= 0
+        return fileListModel.supportsTextPreview(mime, ext)
     }
 
     function hasPreview() {
@@ -725,6 +716,22 @@ Page {
         refreshServiceStatus()
         const restored = Object.keys(initialAnchor || {}).length ? initialAnchor : libraryService.readingPosition(fileId)
         pdfCurrentPage = Math.max(0, Number(restored.pageNumber || 1) - 1)
+        if (isTextFile() && Number(restored.charStart) >= 0) {
+            Qt.callLater(function() {
+                if (!textContentRef || !textFlickRef) return
+                const start = Number(restored.charStart)
+                const end = Number(restored.charEnd)
+                if (start > textContentRef.length || end > textContentRef.length) {
+                    readerStatusMessage = "The saved passage is outside this preview. Check the original or reindex the document."
+                    return
+                }
+                if (end > start) focusTextAnnotation(restored)
+                else {
+                    textContentRef.cursorPosition = start
+                    textFlickRef.contentY = Math.max(0, textContentRef.positionToRectangle(start).y - 32)
+                }
+            })
+        }
     }
 
     Component.onDestruction: {

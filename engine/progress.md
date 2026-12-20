@@ -1184,3 +1184,59 @@ Evidence index: logs/m46-accounting-evidence-20261115T140154124624Z.json (file h
 
 - Added negotiated conversation options and isolated local history in the desktop assistant protocol. Retained strict grounding for Library answers. Restricted remote delegation to eligible standalone turns and added local fallback after Hybrid failure.
 - Synthetic desktop integration passed both managed Qwen and signed-in Astra Hybrid. Qwen covered a greeting and a cited Library answer. Hybrid checked planning, drafting and review of one standalone question.
+
+### 1.3 and 1.4 · Assistant failures and profile
+
+AssistantService and the Python assistant boundary now preflight wire and UTF-16 limits, clean up terminal state, interrupt blocked transports and report failure codes. Added profile ownership before restore, transaction-protected index cleanup and neutral, persistent identity fields.
+
+Baseline build-dev passed 6/6. After changes the service, coordinator and repository CTest suites passed. Python assistant fixtures passed 43 cases. Restore and new scheduler tests failed in the first combined run and remain open.
+
+Next, resolve schema preflight and the joined deadline query, then verify project isolation.
+
+### 6 and 7 · Execution and routing
+
+Added optional v1 inspection, plan, pause and observation for existing authenticated projects. Version and objective checks fence authorization. Reports expose verification, budgets and recovery. Engineering adapters analyze pasted text only. Python routing filters private context before history trimming, reserves model capacity and handles absent CLI locally.
+
+Qt execution suite passed 14 cases. Python passed 27 bridge and receipt cases and 57 assistant fixtures. No native or vendor tool invocation was tested. Only existing Python execution profiles are runnable.
+
+Next, verify the QML controls and run the combined engine regression.
+
+### 10–11 · Desktop integration and first regression
+
+Integrated workspace board, selected documents, conversation tools, file tools, connections and Home shortcuts. Added offscreen subprocess tests with synthetic SQLite data and a second-instance lock check.
+
+First integrated pass completed 10/10 desktop suites in 62.63 s. Full engine pytest passed 1,325 with eight skips in 614.70 s (three pinned Ruff cases, four missing fixed .NET guest runner cases and one Windows symlink privilege case). Standalone synthetic search on 25,000 documents and 250,000 passages found all 100 targets in the first five with 24 ms warm p95.
+
+Next, include migration tests, new scheduling clock, expanded smoke matrix and the reviewed task import before finalizing.
+
+### 5–6 and 9 · Reviewed plans and LocalForge import
+
+Reviewed steps create up to twenty linked tasks atomically. A workspace task in an unlinked project can propose an exact objective to the conductor, with a separate confirmation for the draft and Git ref. The helper checks path identity, repository HEAD, operation id and the resulting draft. Planning and starting still require separate decisions. Local routines use wall-clock time and preserve an upcoming slot on the day of catch-up.
+
+Migration, PersonalWorkspace and Coordinator passed the targeted run. New bridge fixtures passed 62 Python cases and 15 Qt execution cases. Fixtures reproduced a redundant reconnect during review, now guarded. Changed input, moved HEAD and missing consent produced no ref in disposable Git repositories.
+
+Next, verify source follow-ups, scoped discovery and the combined desktop build.
+
+### 3 and 11 · Final offline verification
+
+Added a project-bound, explicitly authorized memory form with user provenance, independent of chat and suggestion review. The Windows development build, offline report and eight-scenario validation plan are available. Normal settings and real accounts were left untouched.
+
+Final Debug CTest passed 11/11 in 79.53 s. All 14 isolated screens rendered again without Qt on PATH. The only opt-in live Qt case stayed disabled. LocalForge passed 1,339 tests with 8 environmental skips in 601.83 s. CLI and MCP help succeeded. Standalone SQLite search found all 100 exact targets in the top five with warm p95 of 22 ms. No live validation ran.
+
+Next, hold at the Phase 12 authorization boundary. Review docs/implementation-report.md and docs/final-validation-plan.md before any live activity.
+
+### Owner acceptance of Phases 0–11
+
+The owner accepted the implementation and offline verification as complete within the documented scope. Capability extensions are future work. Phase 12 is the only remaining phase and awaits separate authorization. This decision changes documentation only. The existing offline results and environmental skips still apply.
+
+### 2026-12-20 · Phase 12 scenario 1 with local Qwen
+
+The owner authorized personal-assistant validation only. The opt-in Qt driver ran two fresh profiles with managed Qwen3.5-9B-Q4_K_M and two process restarts each. All 29 turns completed locally. The expanded run passed 40/43 checks. Continuity and memory passed. Revised arithmetic, showing intermediate steps and an edit to reminder text failed. No product changes or further scenarios. Pause for owner review. See [live report](../docs/phase-12-local-qwen.md).
+
+### 2026-12-20 · Scenario 1 corrections verified
+
+Separated chat and citation instructions, added bounded user-input subtraction and intermediate steps, and clarified draft editing. A first retry exposed a stale memory-dependent answer and invalid numeric response. Filtered superseded context without changing stored transcripts and required nonempty managed output. Rebuilt the app. Desktop CTest passed 11/11, focused Python checks passed 73/73. Two fresh live local Qwen runs passed the original 43/43 checks each. [Results and limits](../docs/phase-12-local-qwen.md). Stop before Scenario 2.
+
+## 2026-12-20 · Phase 12 software, multistep and interruption checks
+
+[Local evidence](../docs/phase-12-scenarios-2-8.md) covers disposable-copy run `0817c0`. The stock owner imported the draft and rejected stale authorization. The isolated runtime lacked the M6 manifest, guest runner and dedicated llama build. No stock worker attempt began. Scripted model and guest responses exercised durable IPC and real Git integration. The Qwen candidate compiled and passed 7/7 independent checks, up from 4/7. Pause, resume and cancel preserved the original ref. After observer shutdown the Qt history indicated failure while the owner recorded running. Reconcile operation IDs before retry. The live agent gate remains open.

@@ -70,3 +70,13 @@ def test_conversation_options_reject_injected_roles_and_library_without_evidence
         validate_request(chat(contexts=[], options={**options, "intent": "library"}))
     with pytest.raises(AssistantProtocolError, match="invalid_evidence_intent"):
         validate_request(chat(options=options))
+
+
+def test_utf16_input_bounds_match_qt():
+    validate_request(chat(prompt="\U0001F680" * 4096))
+    with pytest.raises(AssistantProtocolError, match="invalid_prompt"):
+        validate_request(chat(prompt="\U0001F680" * 4097))
+    with pytest.raises(AssistantProtocolError, match="invalid_unicode"):
+        validate_request(chat(prompt="\ud800"))
+    with pytest.raises(AssistantProtocolError, match="invalid_context"):
+        validate_request(chat(contexts=[{**chat()["contexts"][0], "text": "\U0001F680" * 2049}]))

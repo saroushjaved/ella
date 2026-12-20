@@ -91,6 +91,7 @@ class ConductorReport:
     command_ids: tuple[str, ...]
     verification_run_id: UUID
     integration_id: UUID
+    changed_paths: tuple[str, ...] = ()
 
 
 class Conductor:
@@ -513,6 +514,7 @@ class Conductor:
                 command_ids=tuple(command.command_id for command in verification.commands),
                 verification_run_id=verification.run_id,
                 integration_id=integrated.integration_id,
+                changed_paths=tuple(sorted(result.completion.changed_paths)),
             )
 
     def _worker_check_ids(self, task: Task) -> tuple[str, ...]:

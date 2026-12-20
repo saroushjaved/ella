@@ -24,6 +24,7 @@ struct IndexTaskResult
     int fileId = -1;
     bool success = false;
     bool skipped = false;
+    bool cancelled = false;
     QString error;
     QString indexedAt;
 };
@@ -33,7 +34,8 @@ QString isoDate(const QDateTime& value)
     return value.isValid() ? value.toString(Qt::ISODateWithMs) : QString();
 }
 
-IndexTaskResult runIndexTask(const FileRecord& catalogFile, bool force)
+IndexTaskResult runIndexTask(const FileRecord& catalogFile, bool force,
+                             const std::shared_ptr<std::atomic_bool>& cancel)
 {
     FileRecord file=catalogFile;
     const QFileInfo actual(file.path);
@@ -61,18 +63,27 @@ IndexTaskResult runIndexTask(const FileRecord& catalogFile, bool force)
 
             QSqlQuery stateQuery(db);
             stateQuery.prepare(QStringLiteral(
-                "SELECT status, file_modified_at, file_size_bytes FROM file_index_state WHERE file_id = ?"));
+                "SELECT status, file_modified_at, file_size_bytes, file_path, extractor FROM file_index_state WHERE file_id = ?"));
             stateQuery.addBindValue(file.id);
             if (stateQuery.exec() && stateQuery.next()) {
                 indexedStatus = stateQuery.value(0).toString();
                 indexedModifiedAt = stateQuery.value(1).toString();
                 indexedSize = stateQuery.value(2).toLongLong();
+                if (stateQuery.value(3).toString()!=file.path
+                        || ((file.extension=="html" || file.extension=="htm") && stateQuery.value(4)!="html"))
+                    force=true;
             }
+            stateQuery.finish();
 
             const QString fileModifiedAt = isoDate(file.modifiedAt);
-            QSqlQuery source(db); source.prepare("SELECT id FROM files WHERE id=? AND removed_at IS NULL"); source.addBindValue(file.id);
-            const bool sourceActive=source.exec() && source.next();
-            if(!sourceActive){ result.success=true; result.skipped=true; }
+            QSqlQuery source(db); source.prepare("SELECT path FROM files WHERE id=? AND removed_at IS NULL"); source.addBindValue(file.id);
+            const bool read=source.exec();
+            const bool sourceActive=read && source.next() && source.value(0).toString()==file.path;
+            if (!read) result.error=source.lastError().text();
+            source.finish();
+            if(!read) result.success=false;
+            else if(cancel->load()) result.cancelled=true;
+            else if(!sourceActive){ result.success=true; result.skipped=true; }
             else if (!force &&
                 actual.isFile() && indexedStatus == QStringLiteral("indexed") &&
                 indexedModifiedAt == fileModifiedAt &&
@@ -100,7 +111,9 @@ IndexTaskResult runIndexTask(const FileRecord& catalogFile, bool force)
                 const QString lastError =
                     status == QStringLiteral("indexed") ? QString() : extraction.error;
 
-                if (!db.transaction()) {
+                if (cancel->load()) {
+                    result.cancelled=true;
+                } else if (!db.transaction()) {
                     result.error = QStringLiteral("Failed to start index transaction: %1")
                                        .arg(db.lastError().text());
                 } else {
@@ -132,6 +145,7 @@ IndexTaskResult runIndexTask(const FileRecord& catalogFile, bool force)
                         removePassages.prepare("DELETE FROM passages WHERE file_id=?");
                         removePassages.addBindValue(file.id);ok=removePassages.exec();
                         for(const QVariant& value:extraction.passages) {
+                            if(cancel->load()){ok=false;result.cancelled=true;break;}
                             if(!ok)break;
                             const auto passage=value.toMap();QSqlQuery insert(db);
                             insert.prepare("INSERT INTO passages(file_id,ordinal,text,anchor_type,page_number,char_start,char_end,time_start_ms,locator) VALUES(?,?,?,?,?,?,?,?,?)");
@@ -147,9 +161,16 @@ IndexTaskResult runIndexTask(const FileRecord& catalogFile, bool force)
                         }
                     }
                     if(ok) {
-                        QSqlQuery catalog(db);catalog.prepare("UPDATE files SET size_bytes=?,modified_at=?,status=?,indexed_at=? WHERE id=?");
-                        catalog.addBindValue(file.sizeBytes);catalog.addBindValue(fileModifiedAt);catalog.addBindValue(actual.isFile()?0:1);catalog.addBindValue(now);catalog.addBindValue(file.id);
-                        ok=catalog.exec();if(!ok)result.error=catalog.lastError().text();
+                        // Never attach stale text to a source relinked or removed
+                        // while extraction ran. Its old byte hash is invalid too.
+                        QSqlQuery catalog(db);
+                        catalog.prepare("UPDATE files SET content_hash=CASE WHEN size_bytes=? AND modified_at=? THEN content_hash ELSE NULL END,"
+                                        " size_bytes=?,modified_at=?,status=?,indexed_at=? WHERE id=? AND path=? AND removed_at IS NULL");
+                        for (const auto& value:QVariantList{file.sizeBytes,fileModifiedAt,file.sizeBytes,fileModifiedAt,
+                                                            actual.isFile()?0:1,now,file.id,file.path})
+                            catalog.addBindValue(value);
+                        ok=catalog.exec() && catalog.numRowsAffected()==1;
+                        if(!ok)result.error=catalog.lastError().isValid()?catalog.lastError().text():"Source changed while indexing.";
                     }
                     if (ok) {
                         QSqlQuery upsertState(db);
@@ -183,7 +204,11 @@ IndexTaskResult runIndexTask(const FileRecord& catalogFile, bool force)
                         }
                     }
 
-                    if (ok && db.commit()) {
+                    if (cancel->load()) {
+                        db.rollback();
+                        result.cancelled=true;
+                        result.error.clear();
+                    } else if (ok && db.commit()) {
                         result.success = true;
                         result.skipped = false;
                         result.indexedAt = now;
@@ -216,9 +241,15 @@ IndexingService::IndexingService(QObject* parent)
     QTimer::singleShot(0,this,[this] {
         QSqlQuery jobs(DatabaseManager::instance().database());
         if(jobs.exec("SELECT file_id,force FROM index_jobs WHERE status IN('queued','running')")) {
+            QHash<int,bool> pending;
+            while(jobs.next()) {
+                const int id = jobs.value(0).toInt();
+                if (id != m_activeFileId) pending[id] = jobs.value(1).toBool();
+            }
+            jobs.finish();
+            if (pending.isEmpty()) return;
             FileRepository repository;
             const auto files=repository.queryFiles({},-1,{},{},{},{},{},{},{},{},{},"indexedAt",false);
-            QHash<int,bool> pending;while(jobs.next())pending[jobs.value(0).toInt()]=jobs.value(1).toBool();
             for(const auto& file:files)if(pending.contains(file.id))enqueue(file,pending.value(file.id));
             processNext();
         }
@@ -227,7 +258,18 @@ IndexingService::IndexingService(QObject* parent)
 
 void IndexingService::pause(){m_paused=true;QSettings().setValue("library/indexingPaused",true);emit statusChanged();}
 void IndexingService::resume(){m_paused=false;QSettings().setValue("library/indexingPaused",false);processNext();emit statusChanged();}
-void IndexingService::cancel(){m_queue.clear();m_queuedFileIds.clear();QSqlQuery q(DatabaseManager::instance().database());q.exec("UPDATE index_jobs SET status='cancelled' WHERE status='queued'");emit statusChanged();}
+IndexingService::~IndexingService() {
+    // Leave an interrupted row recoverable on the next application start.
+    if (m_cancelActive) m_cancelActive->store(true);
+}
+void IndexingService::cancel(){
+    if (m_cancelActive) m_cancelActive->store(true);
+    m_queue.clear();
+    m_queuedFileIds.clear();
+    QSqlQuery q(DatabaseManager::instance().database());
+    q.exec("UPDATE index_jobs SET status='cancelled' WHERE status='queued'");
+    emit statusChanged();
+}
 
 void IndexingService::scheduleIncremental(const QList<FileRecord>& files)
 {
@@ -300,7 +342,17 @@ void IndexingService::enqueue(const FileRecord& file, bool force)
     }
 
     if (m_queuedFileIds.contains(file.id)) {
-        if(force)for(auto& item:m_queue)if(item.file.id==file.id)item.force=true;
+        for(auto& item:m_queue)if(item.file.id==file.id){
+            item.file=file;
+            item.force|=force;
+            break;
+        }
+        if (force) {
+            QSqlQuery pending(DatabaseManager::instance().database());
+            pending.prepare("UPDATE index_jobs SET force=1 WHERE file_id=?");
+            pending.addBindValue(file.id);
+            pending.exec();
+        }
         return;
     }
 
@@ -328,7 +380,9 @@ void IndexingService::processNext()
 
     QueueItem item = m_queue.dequeue();
     m_queuedFileIds.remove(item.file.id);
+    m_activeFileId = item.file.id;
     m_running = true;
+    m_cancelActive = std::make_shared<std::atomic_bool>(false);
     QSqlQuery running(DatabaseManager::instance().database());running.prepare("UPDATE index_jobs SET status='running' WHERE file_id=?");running.addBindValue(item.file.id);running.exec();
     emit statusChanged();
 
@@ -338,10 +392,12 @@ void IndexingService::processNext()
         watcher->deleteLater();
 
         m_running = false;
-        QSqlQuery completed(DatabaseManager::instance().database());completed.prepare("UPDATE index_jobs SET status=?,last_error=? WHERE file_id=?");
-        completed.addBindValue(result.success?"completed":"failed");completed.addBindValue(result.error);completed.addBindValue(result.fileId);completed.exec();
+        m_activeFileId = -1;
+        m_cancelActive.reset();
+        QSqlQuery completed(DatabaseManager::instance().database());completed.prepare("UPDATE index_jobs SET status=?,last_error=?,force=0 WHERE file_id=? AND status='running'");
+        completed.addBindValue(result.cancelled?"cancelled":result.success?"completed":"failed");completed.addBindValue(result.error);completed.addBindValue(result.fileId);completed.exec();
         ++m_processed;
-        if (result.skipped) {
+        if (result.skipped || result.cancelled) {
             ++m_skipped;
         } else if (!result.success) {
             ++m_failed;
@@ -354,5 +410,5 @@ void IndexingService::processNext()
         processNext();
     });
 
-    watcher->setFuture(QtConcurrent::run(runIndexTask, item.file, item.force));
+    watcher->setFuture(QtConcurrent::run(runIndexTask, item.file, item.force, m_cancelActive));
 }

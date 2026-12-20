@@ -18,6 +18,36 @@ private slots:
     void retrievesBoundedDeterministicGrounding(){seed();AssistantRepository repository;QString error;const QVariantList contexts=repository.retrieveGrounding("What does the evidence say about Laplace?",12,&error);QVERIFY2(error.isEmpty(),qPrintable(error));QCOMPARE(contexts.size(),1);const QVariantMap item=contexts.first().toMap();QCOMPARE(item.size(),6);QCOMPARE(item["file_id"].toInt(),1);QCOMPARE(item["passage_ordinal"].toInt(),0);QCOMPARE(item["text"].toString(),QString("Laplace transforms support control analysis."));QCOMPARE(item["sha256"].toString().size(),64);}
     void persistsOnlyValidatedTerminalCitations(){seed();AssistantRepository repository;QString error;const QVariantList contexts=repository.retrieveGrounding("Laplace control",12,&error);const QVariantMap turn=repository.beginTurn("Explain Laplace control","local",{},&error);QVERIFY2(!turn.isEmpty(),qPrintable(error));QVERIFY(repository.completeTurn(turn["assistantMessageId"].toString(),"A grounded answer.","local","test-model",{contexts.first().toMap()["id"]},contexts,&error));const QVariantList messages=repository.messages(turn["conversationId"].toString());QCOMPARE(messages.size(),2);QCOMPARE(messages.last().toMap()["status"].toString(),QString("completed"));QCOMPARE(messages.last().toMap()["citations"].toList().size(),1);}
     void rejectsUnknownAndChangedCitationsAtomically(){seed();AssistantRepository repository;QString error;const QVariantList contexts=repository.retrieveGrounding("Laplace",12,&error);QVariantMap turn=repository.beginTurn("Question","local",{},&error);QVERIFY(!repository.completeTurn(turn["assistantMessageId"].toString(),"Answer","local","model",{"excerpt-unknown"},contexts,&error));QVERIFY(QSqlQuery(DatabaseManager::instance().database()).exec("UPDATE passages SET text='Changed evidence' WHERE file_id=1"));QVERIFY(!repository.completeTurn(turn["assistantMessageId"].toString(),"Answer","local","model",{contexts.first().toMap()["id"]},contexts,&error));QCOMPARE(repository.messages(turn["conversationId"].toString()).last().toMap()["status"].toString(),QString("pending"));}
+    void revokedMemoryAnswersStayInTranscriptOnly_data() {
+        QTest::addColumn<QString>("action");
+        for (const auto action : {"delete","expire","edit"}) QTest::newRow(action) << QString(action);
+    }
+    void revokedMemoryAnswersStayInTranscriptOnly() {
+        QFETCH(QString,action);
+        AssistantRepository repo;
+        QString error;
+        QVERIFY(repo.createPersonalMemory("personal","My notebook color is indigo.","preference",&error));
+        const auto memory=repo.memories().first().toMap()["id"].toString();
+        const auto turn=repo.beginTurn("What is my preferred color?","local",{},&error);
+        const auto id=turn["conversationId"].toString();
+        const QVariantMap trace{{"inputs",QVariantList{memory,"local-preferences"}}};
+        QVERIFY(repo.completeTurn(turn["assistantMessageId"].toString(),"Indigo","local","fixture",
+                                  {},{},&error,{{"context",trace}}));
+        QCOMPARE(repo.recentHistory(id).last().toMap()["text"].toString(),"Indigo");
+        QVERIFY(repo.digest(id).contains("Indigo"));
+        if (action=="delete") QVERIFY(repo.deleteMemory(memory,&error));
+        else if (action=="expire") QVERIFY(repo.setExpiry(memory,"2000-01-01"));
+        else {
+            QTest::qWait(10);
+            QVERIFY(repo.updateMemory(memory,"My notebook color is bronze.","preference",&error));
+        }
+        const auto history=repo.recentHistory(id);
+        QCOMPARE(history.size(),2);
+        QVERIFY(!history.last().toMap()["text"].toString().contains("Indigo"));
+        QVERIFY(!repo.digest(id).contains("Indigo"));
+        QCOMPARE(repo.messages(id).last().toMap()["content"].toString(),"Indigo");
+        if (action=="edit") QVERIFY(repo.deleteMemory(memory,&error));
+    }
     void nullResponseTerminationIsDurable(){
         for(const QString& status:QStringList{"failed","interrupted"}){
             AssistantRepository repository;

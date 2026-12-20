@@ -6,6 +6,8 @@ import argparse
 import asyncio
 import signal
 import time
+import os
+import threading
 from pathlib import Path
 
 from localforge.conductor.control import ControlService
@@ -17,7 +19,7 @@ from localforge.persistence.store import StateStore
 
 
 async def serve(*, state_root: Path, assets_root: Path, settings: Settings,
-                idle_seconds: float = 300) -> None:
+                idle_seconds: float = 300, owned_stdin: bool = False) -> None:
     from localforge.conductor.runtime import LocalRuntimeFactory
     with StateRootOwner(state_root) as owner:
         database = SQLiteStore(state_root)
@@ -33,6 +35,16 @@ async def serve(*, state_root: Path, assets_root: Path, settings: Settings,
 
         signal.signal(signal.SIGINT, stop_signal)
         signal.signal(signal.SIGTERM, stop_signal)
+        if owned_stdin:
+            # A private parent pipe lets ELLA drain its own conductor on exit,
+            # including abrupt parent death. Never listen on ordinary CLI stdin.
+            def watch_parent():
+                try:
+                    os.read(0, 1)
+                finally:
+                    if not loop.is_closed():
+                        stop_signal()
+            threading.Thread(target=watch_parent, daemon=True).start()
 
         def handler(request):
             nonlocal last_request
@@ -65,12 +77,13 @@ def main(argv=None) -> int:
     parser.add_argument('--assets-root', type=Path, required=True)
     parser.add_argument('--config', type=Path)
     parser.add_argument('--idle-seconds', type=float, default=300)
+    parser.add_argument('--owned-stdin', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if not 0.25 <= args.idle_seconds <= 86400:
         parser.error('idle-seconds must be between 0.25 and 86400')
     settings = Settings.from_toml(args.config) if args.config else Settings()
     asyncio.run(serve(state_root=args.state_root.resolve(), assets_root=args.assets_root.resolve(),
-                      settings=settings, idle_seconds=args.idle_seconds))
+                      settings=settings, idle_seconds=args.idle_seconds, owned_stdin=args.owned_stdin))
     return 0
 
 

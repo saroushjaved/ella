@@ -1,6 +1,6 @@
 # ELLA Development Context
 
-Last updated: 2026-12-20 (workspace section)
+Updated 2026-12-20. For the current master implementation, start with [SESSION_HANDOFF](docs/SESSION_HANDOFF.md) and the [implementation report](docs/implementation-report.md). The development branch is `codex/ella-unified-workspace`. Prior live and release evidence cannot be transferred to this build. Phase 12 began with [local Qwen personal-assistant validation](docs/phase-12-local-qwen.md). All remaining scenarios were exercised. Read [the results](docs/phase-12-scenarios-2-8.md) before retrying the failed or blocked checks.
 
 ## Canonical workspace
 

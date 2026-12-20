@@ -29,6 +29,12 @@ add_library(ellaCore STATIC
     src/core/SecureStorage.cpp
     src/core/SecureStorage.h
     src/core/Types.h
+    src/core/ProductivityService.cpp
+    src/core/ProductivityService.h
+    src/core/ProductivityDocuments.cpp
+    src/core/ProductivityDocuments.h
+    src/core/PersonalWorkspace.cpp
+    src/core/PersonalWorkspace.h
     src/core/WorkspaceService.cpp
     src/core/WorkspaceService.h
     src/assistant/AssistantService.cpp
@@ -56,6 +62,8 @@ add_library(ellaCore STATIC
     src/search/IndexingService.h
     src/search/SemanticSearchService.cpp
     src/search/SemanticSearchService.h
+    src/sync/IntegrationService.cpp
+    src/sync/IntegrationService.h
     src/sync/CloudProvider.cpp
     src/sync/CloudProvider.h
     src/sync/CloudSyncService.cpp
@@ -74,10 +82,12 @@ target_link_libraries(ellaCore PUBLIC Qt6::Core Qt6::Gui Qt6::Network Qt6::Concu
 target_compile_definitions(ellaCore PUBLIC
     ELLA_RELEASE_VERSION="${ELLA_RELEASE_VERSION}"
     ELLA_RELEASE_CHANNEL="${ELLA_RELEASE_CHANNEL}"
-    ELLA_BUILD_DATE_UTC="${ELLA_BUILD_DATE_UTC}"
+
     ELLA_BUILD_ID="${ELLA_BUILD_ID}"
     ELLA_DEVELOPER_CLOUD_SYNC=$<BOOL:${ELLA_DEVELOPER_CLOUD_SYNC}>
 )
+set_property(SOURCE src/core/AppConfig.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+    ELLA_BUILD_DATE_UTC="${ELLA_BUILD_DATE_UTC}")
 if(WIN32)
     target_link_libraries(ellaCore PUBLIC crypt32)
 endif()
@@ -107,7 +117,10 @@ qt_add_qml_module(appSecondBrain
         src/ui/HomePage.qml
         src/ui/DuskHome.qml
         src/ui/MediaPreviewPanel.qml
+        src/ui/WorkspaceDialogs.qml
         src/ui/ExecutionPage.qml
+        src/ui/ProductivityDialog.qml
+        src/ui/IntegrationsDialog.qml
         src/ui/AssistantPage.qml
     RESOURCES
         src/ui/assets/ASSET_MANIFEST.md
@@ -147,7 +160,7 @@ if(ELLA_ENABLE_IPO)
     endif()
 endif()
 if(BUILD_TESTING)
-    foreach(test IN ITEMS MemoryBrowser LibraryBackend Workspace)
+    foreach(test IN ITEMS MemoryBrowser LibraryBackend Workspace PersonalWorkspace Integration Productivity Migration)
         if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/${test}Tests.cpp")
             add_executable(ella${test}Tests tests/${test}Tests.cpp)
             target_link_libraries(ella${test}Tests PRIVATE ellaCore Qt6::Test Qt6::CorePrivate)
@@ -155,6 +168,9 @@ if(BUILD_TESTING)
             set_tests_properties(ella_${test}_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
         endif()
     endforeach()
+    add_test(NAME ella_offline_ui COMMAND "${CMAKE_SOURCE_DIR}/engine/.venv/Scripts/python.exe"
+        "${CMAKE_SOURCE_DIR}/tests/offline_desktop.py" "$<TARGET_FILE:appSecondBrain>")
+    set_tests_properties(ella_offline_ui PROPERTIES TIMEOUT 180)
     add_executable(ellaExecutionServiceTests tests/ExecutionServiceTests.cpp)
     target_link_libraries(ellaExecutionServiceTests PRIVATE ellaCore Qt6::Test)
     add_test(NAME ella_execution_service_tests COMMAND ellaExecutionServiceTests)
@@ -177,7 +193,7 @@ if(BUILD_TESTING)
     target_link_libraries(ellaAssistantCoordinatorTests PRIVATE ellaCore Qt6::Test)
     add_test(NAME ella_assistant_coordinator_tests COMMAND ellaAssistantCoordinatorTests)
     set_tests_properties(ella_assistant_coordinator_tests PROPERTIES
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;ELLA_ASSISTANT_MODE=simulation;ELLA_ASSISTANT_PYTHON=${CMAKE_SOURCE_DIR}/engine/.venv/Scripts/python.exe"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;ELLA_LIVE_MANAGED_TEST=;ELLA_ASSISTANT_MODE=simulation;ELLA_ASSISTANT_PYTHON=${CMAKE_SOURCE_DIR}/engine/.venv/Scripts/python.exe"
         TIMEOUT 30)
 endif()
 if(BUILD_TESTING AND ELLA_BUILD_SCALE_BENCHMARKS)

@@ -15,11 +15,27 @@ MAX_MEMORIES = 10
 MAX_MEMORY_CHARS = 1_024
 REQUEST_ID = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
-SCENARIOS = ("success", "failure", "cancellation", "timeout", "idle_timeout", "malformed", "disconnect")
+SCENARIOS = ("success", "failure", "cancellation", "timeout", "idle_timeout", "malformed",
+             "disconnect", "oversized", "cancel_timeout")
 
 
 class AssistantProtocolError(ValueError):
     pass
+
+
+def utf16_length(text: str) -> int:
+    """Match QString::size() including surrogate pairs. Reject invalid Unicode."""
+    try:
+        return len(text.encode("utf-16-le")) // 2
+    except UnicodeEncodeError as exc:
+        raise AssistantProtocolError("invalid_unicode") from exc
+
+
+def validate_answer(answer: str) -> None:
+    if type(answer) is not str or not answer:
+        raise AssistantProtocolError("invalid_answer")
+    if utf16_length(answer) > MAX_ANSWER_CHARS:
+        raise AssistantProtocolError("answer_too_large")
 
 
 def validate_common(message: dict[str, Any]) -> None:
@@ -33,7 +49,10 @@ def validate_common(message: dict[str, Any]) -> None:
 
 def encode(message: dict[str, Any]) -> bytes:
     validate_common(message)
-    data = json.dumps(message, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8") + b"\n"
+    try:
+        data = json.dumps(message, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8") + b"\n"
+    except (TypeError, ValueError, RecursionError) as exc:
+        raise AssistantProtocolError("invalid_encoding") from exc
     if len(data) > MAX_FRAME_BYTES:
         raise AssistantProtocolError("frame_too_large")
     return data
@@ -43,8 +62,8 @@ def decode(frame: bytes) -> dict[str, Any]:
     if not frame or len(frame) > MAX_FRAME_BYTES or not frame.endswith(b"\n"):
         raise AssistantProtocolError("invalid_frame")
     try:
-        value = json.loads(frame)
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        value = json.loads(frame.decode("utf-8"))
+    except (ValueError, RecursionError) as exc:
         raise AssistantProtocolError("malformed_json") from exc
     if type(value) is not dict:
         raise AssistantProtocolError("message_not_object")
@@ -71,7 +90,7 @@ def validate_request(message: dict[str, Any]) -> None:
         raise AssistantProtocolError("invalid_request")
     if kind == "chat":
         prompt, contexts, memories = message.get("prompt"), message.get("contexts"), message.get("memories")
-        if type(prompt) is not str or not 1 <= len(prompt) <= MAX_PROMPT_CHARS:
+        if type(prompt) is not str or not 1 <= utf16_length(prompt) <= MAX_PROMPT_CHARS:
             raise AssistantProtocolError("invalid_prompt")
         if type(contexts) is not list or len(contexts) > MAX_EXCERPTS:
             raise AssistantProtocolError("invalid_contexts")
@@ -80,8 +99,8 @@ def validate_request(message: dict[str, Any]) -> None:
             if (type(item["id"]) is not str or not REQUEST_ID.fullmatch(item["id"])
                     or type(item["file_id"]) is not int or item["file_id"] < 0
                     or type(item["passage_ordinal"]) is not int or item["passage_ordinal"] < 0
-                    or type(item["title"]) is not str or len(item["title"]) > 512
-                    or type(item["text"]) is not str or len(item["text"]) > MAX_EXCERPT_CHARS
+                    or type(item["title"]) is not str or utf16_length(item["title"]) > 512
+                    or type(item["text"]) is not str or utf16_length(item["text"]) > MAX_EXCERPT_CHARS
                     or type(item["sha256"]) is not str or not SHA256.fullmatch(item["sha256"])):
                 raise AssistantProtocolError("invalid_context")
         if type(memories) is not list or len(memories) > MAX_MEMORIES:
@@ -89,8 +108,8 @@ def validate_request(message: dict[str, Any]) -> None:
         for raw in memories:
             item = _exact(raw, {"id", "category", "text"})
             if (type(item["id"]) is not str or not REQUEST_ID.fullmatch(item["id"])
-                    or type(item["category"]) is not str or len(item["category"]) > 64
-                    or type(item["text"]) is not str or len(item["text"]) > MAX_MEMORY_CHARS):
+                    or type(item["category"]) is not str or utf16_length(item["category"]) > 64
+                    or type(item["text"]) is not str or utf16_length(item["text"]) > MAX_MEMORY_CHARS):
                 raise AssistantProtocolError("invalid_memory")
         if len({item["id"] for item in contexts}) != len(contexts) or len({item["id"] for item in memories}) != len(memories):
             raise AssistantProtocolError("duplicate_context_id")
@@ -107,7 +126,7 @@ def validate_request(message: dict[str, Any]) -> None:
                 entry = _exact(raw, {"role", "text"})
                 if entry["role"] != ("user" if i % 2 == 0 else "assistant") or type(entry["text"]) is not str or not entry["text"]:
                     raise AssistantProtocolError("invalid_history")
-            if sum(len(entry["text"]) for entry in history) > 12000:
+            if sum(utf16_length(entry["text"]) for entry in history) > 12000:
                 raise AssistantProtocolError("invalid_history")
             style = _exact(options["style"], {"tone", "length", "language"})
             if (style["tone"] not in ("warm", "formal", "direct")

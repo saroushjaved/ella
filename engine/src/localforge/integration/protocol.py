@@ -46,8 +46,12 @@ def validate_request(message: dict[str, Any]) -> None:
     allowed = {"hello": {"type", "protocol_version", "request_id", "client"},
                "start": {"type", "protocol_version", "request_id", "task", "scenario", "confirmed", "expected_project_version"},
                "cancel": {"type", "protocol_version", "request_id", "target_request_id"},
+               "pause": {"type", "protocol_version", "request_id", "target_request_id"},
+               "observe": {"type", "protocol_version", "request_id", "expected_project_version"},
+               "plan": {"type", "protocol_version", "request_id", "confirmed", "expected_project_version"},
+               "recover": {"type", "protocol_version", "request_id", "confirmed", "expected_project_version"},
                "projects": {"type", "protocol_version", "request_id"},
-               "prepare": {"type", "protocol_version", "request_id"},
+               "prepare": {"type", "protocol_version", "request_id", "review"},
                "shutdown": {"type", "protocol_version", "request_id"}}
     if kind not in allowed or set(message) - allowed[kind]:
         raise ProtocolError("invalid_request")
@@ -59,5 +63,12 @@ def validate_request(message: dict[str, Any]) -> None:
             raise ProtocolError("invalid_start")
         if "expected_project_version" in message and (type(message["expected_project_version"]) is not int or message["expected_project_version"] < 0):
             raise ProtocolError("invalid_start")
-    if kind == "cancel" and (type(message.get("target_request_id")) is not str or not REQUEST_ID.fullmatch(message["target_request_id"])):
+    if kind == "prepare" and "review" in message and type(message["review"]) is not bool:
+        raise ProtocolError("invalid_review")
+    if kind in {"plan", "recover", "observe"}:
+        if type(message.get("expected_project_version")) is not int or message["expected_project_version"] < 0:
+            raise ProtocolError("invalid_version")
+        if kind != "observe" and type(message.get("confirmed")) is not bool:
+            raise ProtocolError("invalid_confirmation")
+    if kind in {"cancel", "pause"} and (type(message.get("target_request_id")) is not str or not REQUEST_ID.fullmatch(message["target_request_id"])):
         raise ProtocolError("invalid_cancel")

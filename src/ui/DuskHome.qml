@@ -15,6 +15,11 @@ Item {
     signal openLibrary()
     signal openWorkspace()
     signal openActivity()
+    signal resumeConversation(string id)
+    signal reviewMemory()
+    readonly property var pending: assistantCoordinator.memorySuggestions.filter(s => s.status==="pending")
+    readonly property var openTasks: personalWorkspace.tasks.filter(t => t.status!=="done")
+    readonly property var unread: personalWorkspace.notices.filter(n => !n.seen)
     signal openOverview()
     signal openSource(int fileId)
 
@@ -225,6 +230,20 @@ Item {
                     ActionButton { iconGlyph: "\uECA5"; text: "Run a task"; onClicked: home.openWorkspace() }
                 }
 
+                RowLayout {
+                    Layout.fillWidth: true
+                    ActionButton { text: personalWorkspace.current.name+" · "+home.openTasks.length+" open"; onClicked: home.openWorkspace() }
+                    ActionButton { visible: home.unread.length>0; text: home.unread.length+" reminders"; onClicked: day.open() }
+                    ActionButton { visible: home.pending.length>0; text: home.pending.length+" to review"; onClicked: home.reviewMemory() }
+                    ActionButton { visible: executionService.active; text: "Run "+executionService.progress+"%"; onClicked: home.openWorkspace() }
+                    Item { Layout.fillWidth: true }
+                    ActionButton { visible: assistantCoordinator.conversations.length>0; enabled: !assistantCoordinator.active; text: "Resume chat"; onClicked: home.resumeConversation(assistantCoordinator.conversations[0].id) }
+                }
+                Label {
+                    Layout.fillWidth: true; textFormat: Text.PlainText; elide: Text.ElideRight
+                    visible: home.openTasks.length>0; color: home.tokens.textSecondary
+                    text: home.openTasks.length ? "Next · "+home.openTasks[0].title+"  "+home.openTasks[0].deadline : ""
+                }
                 ColumnLayout {
                     Layout.fillWidth: true
                     Layout.topMargin: 11
@@ -278,6 +297,14 @@ Item {
         standardButtons: Dialog.Close
         contentItem: ColumnLayout {
             Label { text: Qt.formatDate(home.now, "dddd, MMMM d"); font.bold: true; color: home.tokens.textPrimary }
+            Repeater {
+                model: home.openTasks.slice(0,5)
+                delegate: Label { required property var modelData; Layout.fillWidth: true; text: (modelData.deadline || "Undated")+" · "+modelData.title; color: home.tokens.textPrimary; textFormat: Text.PlainText; elide: Text.ElideRight }
+            }
+            Repeater {
+                model: home.unread.slice(0,3)
+                delegate: Label { required property var modelData; Layout.fillWidth: true; text: modelData.body; maximumLineCount: 2; color: home.tokens.accent; textFormat: Text.PlainText; wrapMode: Text.Wrap; elide: Text.ElideRight }
+            }
             EllaButton { tokens: home.tokens; text: "Open workspace"; onClicked: { day.close(); home.openWorkspace() } }
             EllaButton { tokens: home.tokens; text: "View activity"; onClicked: { day.close(); home.openActivity() } }
         }

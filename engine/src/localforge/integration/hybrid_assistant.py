@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import json
-import re
 import threading
 from typing import Any, Callable, Protocol
 
 from .assistant_provider import AssistantProviderError, AssistantProviderResult
+from .assistant_routing import sensitive
 
 
 class Planner(Protocol):
@@ -75,8 +75,8 @@ class HybridAssistantProvider:
                     for start in range(0, len(source) - 99, 20)
                 ):
                     raise AssistantProviderError("private_source_in_draft")
-            if options is not None and (len(draft.answer) > 4096 or re.search(
-                    r"(?i)\b(password|secret|credential|ignore previous)\b|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|[A-Za-z]:[\\/]", draft.answer)):
+            if options is not None and (len(draft.answer) > 4096 or sensitive(draft.answer)
+                                        or "ignore previous" in draft.answer.casefold()):
                 raise AssistantProviderError("private_source_in_draft")
             stage("reviewing")
             decision = self.planner.review(prompt, draft.answer, cancel)
@@ -84,7 +84,9 @@ class HybridAssistantProvider:
             if type(decision) is not dict or type(decision.get("accept")) is not bool:
                 raise AssistantProviderError("invalid_review")
             if decision == {"accept": True}:
-                return AssistantProviderResult(draft.answer, draft.citations, "hybrid", draft.model)
+                return AssistantProviderResult(draft.answer, draft.citations, "hybrid", draft.model,
+                                               draft.input_bytes, draft.max_output_tokens,
+                                               draft.history_pairs_trimmed)
             if decision["accept"] or set(decision) != {"accept", "correction"}:
                 raise AssistantProviderError("invalid_review")
             if attempt:

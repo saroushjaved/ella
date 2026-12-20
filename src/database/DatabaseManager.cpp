@@ -8,11 +8,34 @@
 #include <QFileInfo>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QUuid>
 
 DatabaseManager& DatabaseManager::instance()
 {
     static DatabaseManager instance;
     return instance;
+}
+
+bool DatabaseManager::prepareRestore(const QString& stagingPath, QString* error)
+{
+    DatabaseManager staged;
+    staged.m_restorePath = stagingPath;
+    staged.m_connectionName = QUuid::createUuid().toString(QUuid::Id128);
+    if (!QFileInfo(stagingPath).isFile() || !staged.initialize()) {
+        if (error) *error = QStringLiteral("The backup failed the library startup check. %1").arg(staged.lastError());
+        return false;
+    }
+    // The only file installed at restart is the main database. Leave no
+    // uncheckpointed pages behind in a staging WAL.
+    bool ready;
+    {
+        QSqlQuery q(staged.database());
+        ready = q.exec(QStringLiteral("PRAGMA journal_mode=DELETE")) && q.next()
+             && q.value(0).toString() == QStringLiteral("delete");
+    }
+    staged.closeConnection();
+    if (!ready && error) *error = QStringLiteral("Could not checkpoint the staged library.");
+    return ready;
 }
 
 bool DatabaseManager::initialize()
@@ -50,7 +73,7 @@ QString DatabaseManager::lastError() const
 bool DatabaseManager::openConnection()
 {
     QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), m_connectionName);
-    db.setDatabaseName(AppConfig::databasePath());
+    db.setDatabaseName(m_restorePath.isEmpty() ? AppConfig::databasePath() : m_restorePath);
     db.setConnectOptions(QStringLiteral("QSQLITE_BUSY_TIMEOUT=10000"));
 
     if (!db.open()) {
@@ -109,6 +132,8 @@ bool DatabaseManager::pruneCorruptedIndexRows()
         return true;
     };
 
+    QSqlDatabase db = database();
+    if (!db.transaction()) { m_lastError = db.lastError().text(); return false; }
     const bool ok =
         exec(QStringLiteral("DELETE FROM file_index_state WHERE file_id NOT IN (SELECT id FROM files)")) &&
         exec(QStringLiteral("DELETE FROM file_content_fts WHERE file_id NOT IN (SELECT id FROM files)")) &&
@@ -116,7 +141,10 @@ bool DatabaseManager::pruneCorruptedIndexRows()
         exec(QStringLiteral("DELETE FROM annotations WHERE file_id NOT IN (SELECT id FROM files)")) &&
         exec(QStringLiteral("DELETE FROM document_notes WHERE file_id NOT IN (SELECT id FROM files)"));
 
-    return ok;
+    if (ok && db.commit()) return true;
+    if (ok) m_lastError = db.lastError().text();
+    db.rollback();
+    return false;
 }
 
 bool DatabaseManager::createTables()
@@ -433,8 +461,8 @@ bool DatabaseManager::migrate()
     if (current == supported) return true;
     // VACUUM INTO creates a consistent snapshot including WAL pages. Never move,
     // replace or reset the source database when a migration fails.
-    if (db.tables().contains(QStringLiteral("files"))) {
-        const QString backup = AppConfig::databasePath() + QStringLiteral(".before-v4-")
+    if (m_restorePath.isEmpty() && db.tables().contains(QStringLiteral("files"))) {
+        const QString backup = AppConfig::databasePath() + QStringLiteral(".before-v%1-").arg(schemaVersion)
             + QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMdd-HHmmsszzz")) + QStringLiteral(".sqlite");
         QSqlQuery copy(db);
         copy.prepare(QStringLiteral("VACUUM INTO ?"));
@@ -484,6 +512,36 @@ bool DatabaseManager::migrate()
         QStringLiteral("CREATE TABLE IF NOT EXISTS assistant_activity(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, conversation_id TEXT REFERENCES assistant_conversations(id) ON DELETE SET NULL, entity_id TEXT, safe_metadata_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL)"),
         QStringLiteral("CREATE INDEX IF NOT EXISTS idx_assistant_activity_time ON assistant_activity(created_at DESC,id DESC)"),
         QStringLiteral("CREATE TABLE IF NOT EXISTS assistant_turn_details(message_id TEXT PRIMARY KEY REFERENCES assistant_messages(id) ON DELETE CASCADE, intent TEXT NOT NULL CHECK(intent IN ('chat','library')), configured_mode TEXT NOT NULL, route TEXT NOT NULL, reason TEXT NOT NULL, external_attempt INTEGER NOT NULL CHECK(external_attempt IN (0,1)))"),
+        QStringLiteral(R"(CREATE TABLE projects(
+            id TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE, directory TEXT NOT NULL DEFAULT '',
+            description TEXT NOT NULL DEFAULT '', objective TEXT NOT NULL DEFAULT '', deadline TEXT NOT NULL DEFAULT '',
+            forge_id TEXT NOT NULL DEFAULT '', archived INTEGER NOT NULL DEFAULT 0))"),
+        QStringLiteral("INSERT INTO projects(id,name) VALUES('personal','Personal')"),
+        QStringLiteral("CREATE TABLE workspace_state(singleton INTEGER PRIMARY KEY CHECK(singleton=1),project_id TEXT NOT NULL REFERENCES projects,board_imported INTEGER NOT NULL DEFAULT 0)"),
+        QStringLiteral("INSERT INTO workspace_state(singleton,project_id) VALUES(1,'personal')"),
+        QStringLiteral("CREATE TABLE project_files(project_id TEXT REFERENCES projects,file_id INTEGER REFERENCES files ON DELETE CASCADE, PRIMARY KEY(project_id,file_id))"),
+        QStringLiteral("CREATE INDEX project_files_by_file ON project_files(file_id)"),
+        QStringLiteral("CREATE TABLE project_entries(id INTEGER PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects, kind TEXT NOT NULL, body TEXT NOT NULL, created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"),
+        QStringLiteral("ALTER TABLE assistant_conversations ADD COLUMN project_id TEXT NOT NULL DEFAULT 'personal'"),
+        QStringLiteral("ALTER TABLE assistant_memories ADD COLUMN project_id TEXT NOT NULL DEFAULT 'personal'"),
+        QStringLiteral("ALTER TABLE assistant_memories ADD COLUMN expires TEXT NOT NULL DEFAULT ''"),
+        QStringLiteral("CREATE VIEW active_chats AS SELECT * FROM assistant_conversations WHERE project_id=(SELECT project_id FROM workspace_state)"),
+        QStringLiteral("CREATE VIEW available_memories AS SELECT * FROM assistant_memories WHERE deleted_at IS NULL AND project_id=(SELECT project_id FROM workspace_state) AND (expires='' OR expires>date('now','localtime'))"),
+        QStringLiteral(R"(CREATE VIEW scoped_files AS SELECT f.* FROM files f, workspace_state s
+            WHERE f.removed_at IS NULL AND ((s.project_id='personal' AND NOT EXISTS(SELECT 1 FROM project_files pf WHERE pf.file_id=f.id))
+            OR EXISTS(SELECT 1 FROM project_files pf WHERE pf.file_id=f.id AND pf.project_id=s.project_id)))"),
+        QStringLiteral("CREATE TABLE last_chat(project_id TEXT PRIMARY KEY REFERENCES projects, conversation_id TEXT REFERENCES assistant_conversations ON DELETE CASCADE)"),
+        QStringLiteral("CREATE TABLE turn_context(message_id TEXT PRIMARY KEY REFERENCES assistant_messages ON DELETE CASCADE, details TEXT NOT NULL)"),
+        QStringLiteral(R"(CREATE TABLE personal_tasks(
+            id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects, title TEXT NOT NULL,
+            status TEXT NOT NULL CHECK(status IN ('todo','doing','done')), priority INTEGER NOT NULL DEFAULT 2,
+            deadline TEXT NOT NULL DEFAULT '', parent TEXT REFERENCES personal_tasks, dependency TEXT REFERENCES personal_tasks,
+            criteria TEXT NOT NULL DEFAULT '', recurrence INTEGER NOT NULL DEFAULT 0, remind INTEGER NOT NULL DEFAULT 0,
+            removed INTEGER NOT NULL DEFAULT 0, updated TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP))"),
+        QStringLiteral("CREATE INDEX personal_task_scope ON personal_tasks(project_id,removed,status,deadline)"),
+        QStringLiteral("CREATE TABLE task_events(id INTEGER PRIMARY KEY, task_id TEXT NOT NULL REFERENCES personal_tasks, event TEXT NOT NULL, occurred TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"),
+        QStringLiteral("CREATE TABLE routines(project_id TEXT REFERENCES projects,kind TEXT, due TEXT NOT NULL, interval INTEGER NOT NULL CHECK(interval>0), remaining INTEGER NOT NULL, PRIMARY KEY(project_id,kind))"),
+        QStringLiteral("CREATE TABLE notices(id INTEGER PRIMARY KEY, project_id TEXT REFERENCES projects, source TEXT, due TEXT, body TEXT NOT NULL, seen INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(project_id,source,due))"),
         QStringLiteral("PRAGMA user_version=%1").arg(schemaVersion)
     };
     for (const QString& statement : changes) {

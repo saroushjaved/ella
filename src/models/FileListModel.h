@@ -68,6 +68,7 @@ public:
     Q_INVOKABLE bool openContainingFolderById(int fileId) const;
     Q_INVOKABLE QString fileUrlById(int fileId) const;
     Q_INVOKABLE QString readTextFileById(int fileId) const;
+    Q_INVOKABLE bool supportsTextPreview(const QString& mimeType, const QString& extension) const;
     Q_INVOKABLE QVariantMap presentationPdfPreviewById(int fileId) const;
     Q_INVOKABLE bool assignCollectionById(int fileId, int collectionId);
     Q_INVOKABLE bool removeFileFromCollectionById(int fileId, int collectionId);

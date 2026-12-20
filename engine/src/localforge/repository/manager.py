@@ -73,9 +73,12 @@ class RepositoryManager:
         integration_ref: str,
         expected_initial_sha: str | None = None,
         expected_integration_tip: str | None = None,
+        reviewed_head: str | None = None,
         _recovery_ready_trial_sha: str | None = None,
     ) -> RepositoryAdmission:
         self._validate_integration_ref(integration_ref)
+        if reviewed_head is not None and (create_repo or expected_initial_sha is not None):
+            raise RepositoryAdmissionError("a reviewed HEAD is for a new project in an existing repository")
         if (expected_initial_sha is None) != (expected_integration_tip is None):
             raise RepositoryAdmissionError(
                 "resumed admission requires both persisted initial and integration SHAs"
@@ -97,6 +100,8 @@ class RepositoryManager:
 
         repository = self._inspect_repository(integration_ref)
         self._require_clean(repository)
+        if reviewed_head is not None and repository.initial_sha != reviewed_head:
+            raise RepositoryAdmissionError("repository HEAD differs from the reviewed commit")
         if expected_initial_sha is not None and repository.initial_sha != expected_initial_sha:
             raise RepositoryAdmissionError("repository HEAD differs from the persisted initial SHA")
         self._ensure_ref_unchecked_out(repository, integration_ref)

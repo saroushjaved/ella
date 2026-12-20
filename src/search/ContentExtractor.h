@@ -22,6 +22,8 @@ public:
     static QVariantMap runtimeEnvironmentStatus();
     static QString normalizeTranscriptFromSrt(const QString& srtContent);
     static QString presentationCachePathForFile(const QString& filePath);
+    static const QStringList& textExtensions();
+    static bool supportsTextPreview(const QString& mimeType, const QString& extension);
 
 private:
     Result extractRaw(const QString& filePath, const QString& mimeType, const QString& extension) const;

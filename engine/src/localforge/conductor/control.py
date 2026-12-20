@@ -166,9 +166,14 @@ class ControlService:
             return ControlResponse(operation_id=request.operation_id, status='completed',
                 result={'projects': projects, 'has_more': len(rows) > 100})
         project = self._project(request)
-        allowed = ({'operation_id', 'task_id'} if request.command == 'inspect'
+        allowed = ({'operation_id', 'task_id', 'desktop_review'} if request.command == 'inspect'
                    else {'limit'} if request.command == 'failures' else set())
         arguments = self._arguments(request, allowed)
+        if request.command == 'inspect' and 'desktop_review' in arguments:
+            if len(arguments) != 1 or arguments['desktop_review'] is not True:
+                raise ControlError('invalid_arguments')
+            from localforge.conductor.desktop_review import inspect_plan
+            return self._response(request, project, result=inspect_plan(self.store, project))
         if request.command == 'inspect' and 'task_id' in arguments:
             if len(arguments) != 1 or type(arguments['task_id']) is not str:
                 raise ControlError('invalid_arguments')
@@ -228,8 +233,15 @@ class ControlService:
         if request.command in {'init', 'build'}:
             if request.command == 'build' and any(not job.done() for job in self._jobs.values()):
                 raise ControlError('conductor_busy')
-            arguments = self._arguments(request, {'repository', 'objective', 'profile',
-                'create_repo', 'enable_supervisor', 'budget_override', 'plan'})
+            allowed = {'repository', 'objective', 'profile', 'create_repo', 'enable_supervisor', 'budget_override', 'plan'}
+            if request.command == 'init':
+                allowed.add('reviewed_head')
+            arguments = self._arguments(request, allowed)
+            if 'reviewed_head' in arguments and (
+                    set(arguments) != {'repository', 'objective', 'reviewed_head'}
+                    or type(arguments['reviewed_head']) is not str
+                    or not re.fullmatch(r'[a-f0-9]{40}(?:[a-f0-9]{24})?', arguments['reviewed_head'])):
+                raise ControlError('invalid_arguments')
             project = await self._init(request, arguments)
             if request.command == 'init':
                 return self._response(request, project)
@@ -353,7 +365,8 @@ class ControlService:
         manager = RepositoryManager(repository, project_root)
         ref = f'refs/localforge/{project_id.hex}/integration'
         admission = await asyncio.to_thread(manager.admit,
-            create_repo=arguments.get('create_repo', False), integration_ref=ref)
+            create_repo=arguments.get('create_repo', False), integration_ref=ref,
+            reviewed_head=arguments.get('reviewed_head'))
         now = datetime.now(UTC)
         project = Project(id=project_id, objective=arguments['objective'],
             repository_path=str(repository.resolve()), profile=profile,
@@ -511,6 +524,11 @@ class ControlService:
                 prepared = [await asyncio.to_thread(conductor.prepare, task) for task in selected]
                 outcomes = await asyncio.gather(*(conductor.run_one(project_id, item) for item in prepared),
                                                return_exceptions=True)
+                from localforge.conductor.service import ConductorReport
+                from localforge.conductor.desktop_review import record_publication
+                for outcome in outcomes:
+                    if isinstance(outcome, ConductorReport):
+                        record_publication(self.store, outcome)
                 for outcome in outcomes:
                     if isinstance(outcome, BaseException):
                         raise outcome

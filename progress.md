@@ -235,3 +235,111 @@ No inference, paid call, VM operation, generated-code execution, benchmark contr
 - Focused Python integration passed 45 tests. Qt conversation, memory and source tests passed. Fixed library restore's hard-coded schema ceiling after the v4 migration test caught it.
 
 - Live synthetic checks passed for managed Qwen (greeting and cited Atlas answer) and signed-in Astra Hybrid (standalone Chat with confirmed plan, draft and review). The full five-screen preview rendered with a disposable database.
+
+## Master implementation, Phase 0
+
+Reviewed desktop, engine, audit and legacy handoffs at 2eb017a. See [assessment](docs/capability-matrix.md), [roadmap](docs/personal-assistant-roadmap.md), [dashboard](docs/implementation-status.md) and [handoff](docs/SESSION_HANDOFF.md). All live checks remain deferred.
+
+### 1.3 and 1.4 · Assistant failures and profile
+
+AssistantService and the Python assistant boundary now preflight wire and UTF-16 limits, clean up terminal state, interrupt blocked transports and report failure codes. Added profile ownership before restore, transaction-protected index cleanup and neutral, persistent identity fields.
+
+Baseline build-dev passed 6/6. After changes the service, coordinator and repository CTest suites passed. Python assistant fixtures passed 43 cases. Restore and new scheduler tests failed in the first combined run and remain open.
+
+Next, resolve schema preflight and the joined deadline query, then verify project isolation.
+
+### 1.1–1.2 · Backup and sharing
+
+WorkspaceService validates archives before replacing the destination. DatabaseManager migrates a staged copy. Startup cancels failed or legacy unverified restore requests, retaining the original library. Settings offers separate Markdown, document note and annotation exports. Free text can still contain sensitive material.
+
+Isolated WorkspaceTests passed 19 cases in 2.92 s. Covered two restarts, interruption, changed payloads, future schemas, both size limits and archive scans. Re-select an old archive to restage it.
+
+Next, confirm combined CTest results and complete workspace UI integration.
+
+### 5 and 9 · Workspace persistence
+
+SQLite v5 stores scoped chats, linked files, personal tasks, decision logs, local routines and notices. A one-time transactional import preserves the INI board. Reject cyclic dependencies and invalid state transitions. Timers run only with ELLA open and coalesce missed dates.
+
+Combined build-dev Debug and 7/7 CTest suites passed in 35.39 s, including restart, reminders, recurrence, cancellation, project isolation and the corrected backup preflight. UI wiring is pending.
+
+Next, connect the board, chat picker and dashboard to the new services.
+
+### 6 and 7 · Execution and routing
+
+Added optional v1 inspection, plan, pause and observation for existing authenticated projects. Version and objective checks fence authorization. Reports expose verification, budgets and recovery. Engineering adapters analyze pasted text only. Python routing filters private context before history trimming, reserves model capacity and handles absent CLI locally.
+
+Qt execution suite passed 14 cases. Python passed 27 bridge and receipt cases and 57 assistant fixtures. No native or vendor tool invocation was tested. Only existing Python execution profiles are runnable.
+
+Next, verify the QML controls and run the combined engine regression.
+
+### 2–4 · Conversation, memory and sources
+
+Local chat search, archive, rename, summaries, project-specific resume and partial checkpoints accompany the new response renderer and review actions. Memories support categories, exact duplicates, rule-based conflicts, expiration and trace IDs. Selected Library answers sample up to three project-visible documents. Added XLSX, HTML, code and FPGA report extraction.
+
+Qt coordinator passed project switching, scope, expiry, rendering, chat and citation fixtures. Standalone MemoryBrowser passed 26 tests. The first offscreen render exposed a review dialog binding loop and two literal icon codes. Corrections await the integrated render.
+
+Next, exercise adaptive excerpt budgeting, stale evidence and the complete offscreen matrix.
+
+### 8 · Local productivity and external review
+
+ProductivityService previews selected-folder operations and supports one undo journal per folder. Editable documents are new text revisions. IntegrationService accepts protected credentials and one-use read or search approvals for six destinations. Communications remain drafts.
+
+Isolated Qt suites passed 12 productivity cases and 10 integration cases. Simulated transports only. Office formatting, embedded content and formulas are not preserved in text revisions.
+
+Next, verify both dialogs in the integrated application.
+
+### 10–11 · Desktop integration and first regression
+
+Integrated workspace board, selected documents, conversation tools, file tools, connections and Home shortcuts. Added offscreen subprocess tests with synthetic SQLite data and a second-instance lock check.
+
+First integrated pass completed 10/10 desktop suites in 62.63 s. Full engine pytest passed 1,325 with eight skips in 614.70 s (three pinned Ruff cases, four missing fixed .NET guest runner cases and one Windows symlink privilege case). Standalone synthetic search on 25,000 documents and 250,000 passages found all 100 targets in the first five with 24 ms warm p95.
+
+Next, include migration tests, new scheduling clock, expanded smoke matrix and the reviewed task import before finalizing.
+
+### 5–6 and 9 · Reviewed plans and LocalForge import
+
+Reviewed steps create up to twenty linked tasks atomically. A workspace task in an unlinked project can propose an exact objective to the conductor, with a separate confirmation for the draft and Git ref. The helper checks path identity, repository HEAD, operation id and the resulting draft. Planning and starting still require separate decisions. Local routines use wall-clock time and preserve an upcoming slot on the day of catch-up.
+
+Migration, PersonalWorkspace and Coordinator passed the targeted run. New bridge fixtures passed 62 Python cases and 15 Qt execution cases. Fixtures reproduced a redundant reconnect during review, now guarded. Changed input, moved HEAD and missing consent produced no ref in disposable Git repositories.
+
+Next, verify source follow-ups, scoped discovery and the combined desktop build.
+
+### 2–4 and 10 · Citation recovery and search
+
+The coordinator now resolves follow-ups against the previous answer’s exact cited excerpt hashes. Removed, changed or out-of-scope text requires reselection. The attachment picker searches the entire active scope before limiting results, and Home filters previously opened sources by scope. Ambiguous requests get clarification and execution requests prefill a reviewable task.
+
+Integrated Debug build and all 11 CTest suites passed in 78.66 s, including 14 offscreen surfaces. Added fixtures for changed and unlinked citations and for discovering a source outside the first 200. The separate Office run passed 28 browser cases and 14 productivity cases.
+
+Next, verify report saving and artifact recording across the final build.
+
+### 5, 8 and 9 · Reports and local routines
+
+Project, routine and engineering reports open in File tools. A successful save can be explicitly recorded as a project artifact. The eight routine types now have offline coverage including read state, deadlines, high priority work and project separation. CTest clears the live provider opt-in.
+
+Debug build and all 11 desktop suites passed in 79.06 s. The file creation signal was checked across all seven formats, before and after apply and undo. The suite includes the new slide ordering and malformed Office cases.
+
+Next, finish the direct memory form, full engine rerun and handoff.
+
+### 3 and 11 · Final offline verification
+
+Added a project-bound, explicitly authorized memory form with user provenance, independent of chat and suggestion review. The Windows development build, offline report and eight-scenario validation plan are available. Normal settings and real accounts were left untouched.
+
+Final Debug CTest passed 11/11 in 79.53 s. All 14 isolated screens rendered again without Qt on PATH. The only opt-in live Qt case stayed disabled. LocalForge passed 1,339 tests with 8 environmental skips in 601.83 s. CLI and MCP help succeeded. Standalone SQLite search found all 100 exact targets in the top five with warm p95 of 22 ms. No live validation ran.
+
+Next, hold at the Phase 12 authorization boundary. Review docs/implementation-report.md and docs/final-validation-plan.md before any live activity.
+
+### Owner acceptance of Phases 0–11
+
+The owner accepted the implementation and offline verification as complete within the documented scope. Capability extensions are future work. Phase 12 is the only remaining phase and awaits separate authorization. This decision changes documentation only. The existing offline results and environmental skips still apply.
+
+### 2026-12-20 · Phase 12 scenario 1 with local Qwen
+
+The owner authorized personal-assistant validation only. The opt-in Qt driver ran two fresh profiles with managed Qwen3.5-9B-Q4_K_M and two process restarts each. All 29 turns completed locally. The expanded run passed 40/43 checks. Continuity and memory passed. Revised arithmetic, showing intermediate steps and an edit to reminder text failed. No product changes or further scenarios. Pause for owner review. See [live report](docs/phase-12-local-qwen.md).
+
+### 2026-12-20 · Scenario 1 corrections verified
+
+Separated chat and citation instructions, added bounded user-input subtraction and intermediate steps, and clarified draft editing. A first retry exposed a stale memory-dependent answer and invalid numeric response. Filtered superseded context without changing stored transcripts and required nonempty managed output. Rebuilt the app. Desktop CTest passed 11/11, focused Python checks passed 73/73. Two fresh live local Qwen runs passed the original 43/43 checks each. [Results and limits](docs/phase-12-local-qwen.md). Stop before Scenario 2.
+
+## 2026-12-20 · Phase 12 remaining scenarios
+
+The owner authorized Scenarios 2–8. See [results and evidence](docs/phase-12-scenarios-2-8.md). Added six opt-in test sources. The application and production engine stayed on the Scenario 1 retest build. Research and fictional freelancing passed. The planner passed 29/29 checks, but Qwen misstated progress without the task register. FPGA metric labels required review. A copied feature passed 7/7 independent tests. Stock LocalForge execution remained blocked. Recovery preserved the partial answer and original records, but left worker readiness, observer status and restore residue defects. No accounts, sending, VM creation or production changes.
