@@ -1,12 +1,12 @@
 # ELLA Development Context
 
-Last updated: 2026-12-06 (Asia/Karachi)
+Last updated: 2026-12-20 (workspace section)
 
 ## Canonical workspace
 
 - Repository: `D:\003-Work\002-Ella\ella_v1`
-- Active branch: `codex/ella-core-assistant-v1`
-- Historical migration evidence only: `D:\003-Work\007-Agentic_Handler`
+- Base branch: `main`
+- Migration records live in `docs/migration/`. The former Handler workspace is unnecessary for development.
 - Desktop: C++17, Qt/QML 6.11.1, MinGW 13.1, SQLite
 - Engine: Python 3.12 package `localforge` under `engine/`
 - Historical executable name `appSecondBrain` must remain for compatibility.

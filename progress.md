@@ -1,6 +1,12 @@
 # Unified progress
 
-## Current state — 2026-11-15
+## Unified workspace — 2026-12-20
+
+Open the repository root for both the desktop and the engine. The original 468 Handler files matched the import manifest and every path is tracked under engine/. Keep the newer integrated versions. Use docs/roadmap.md for shared planning and engine/progress.md for historical qualification results.
+
+The local engine now uses Python 3.12.12 inside ignored engine/.tools. On a new checkout, run uv sync --locked --dev from engine/. The assistant and ELLA protocol selection passed all 13 tests. Historical logs, databases and build evidence remain outside version control.
+
+## Migration snapshot — 2026-11-15
 
 Repository consolidation is implemented, and the first desktop-to-engine integration slice is implemented on `codex/ella-fake-engine-integration`.
 

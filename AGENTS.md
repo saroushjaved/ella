@@ -1,13 +1,13 @@
 # ELLA development instructions
 
-The canonical repository is `D:\003-Work\002-Ella\ella_v1`. Work on the desktop application and its execution engine in this repository; `D:\003-Work\007-Agentic_Handler` is retained migration evidence, not an active checkout.
+The canonical repository is `D:\003-Work\002-Ella\ella_v1`. Work on the desktop application and its execution engine in this repository. Open this folder alone. Historical Handler paths are evidence references only.
 
 ## Layout and boundaries
 
 - The repository root is the existing C++/Qt/QML ELLA desktop application and local knowledge library.
 - `engine/` is the Python `localforge` execution engine. Keep its CLI and MCP interfaces compatible.
 - Do not rename the historical `appSecondBrain` executable, combine build systems, or make either component import code from the old Handler directory.
-- Runtime integration between the desktop process and engine is not implemented yet. Changes across that future boundary need tests in both components and an update to `docs/architecture.md`.
+- The desktop and engine communicate across a tested process boundary. Changes across that boundary need tests in both components and an update to `docs/architecture.md`.
 
 ## Commands
 
