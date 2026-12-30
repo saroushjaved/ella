@@ -1,7 +1,0 @@
-[sandbox]
-required = true
-network_enabled = false
-backend = "linux_docker"
-
-[supervisor]
-automatic = false

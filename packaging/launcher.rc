@@ -1,0 +1,25 @@
+#include <windows.h>
+1 ICON "ella.ico"
+1 VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "ProductName", "ELLA"
+            VALUE "CompanyName", "ELLA"
+            VALUE "FileDescription", "ELLA local search"
+            VALUE "FileVersion", "1.0.0"
+            VALUE "ProductVersion", "1.0.0"
+            VALUE "OriginalFilename", "ELLA.exe"
+            VALUE "LegalCopyright", "Copyright ELLA contributors"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

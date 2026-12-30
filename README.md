@@ -1,68 +1,41 @@
 # ELLA
 
-ELLA is a local-first personal assistant and research workspace for Windows. Chat with Qwen, ask questions about your own documents, and turn cited findings into notes or drafts.
+ELLA is a local document finder for Windows 11 x64. Press **Ctrl + Alt + Space** from any application, type a phrase and open the matching file. The tray app and your AI clients use the same local SQLite index. Search and OCR work offline.
 
-![Botanical Dusk Home with the animated orb and question box](docs/screenshots/home.png)
+## Get started
 
-## Current Windows implementation
+Run **ELLA-Setup.exe** as your normal user or extract **ELLA-Portable.zip** and run **ELLA.exe**. The release includes Python, Qt, PDFium and CPU OCR. No accounts, developer tools or model downloads are required. For source builds see [Development](docs/Development.md).
 
-The [implementation report](docs/implementation-report.md) covers the offline development build, its limits and the repeatable Windows checks. [Implementation status](docs/implementation-status.md) and [session handoff](docs/SESSION_HANDOFF.md) track the master directive. Phase 12 covers [personal assistance](docs/phase-12-local-qwen.md) and [Scenarios 2–8](docs/phase-12-scenarios-2-8.md), including failures and blocked execution. Keep live providers, accounts, conductor work and real projects out of offline checks.
+1. Select **Add folder** for documents and **Add Obsidian vault** for a vault root. Existing ELLA notes normally live in `Documents\Ella Notes`.
+2. Search by filename, content, headings, metadata or tags. Quoted text searches for a phrase. Unquoted terms use prefixes.
+3. Use **↑ ↓** to navigate, **Space** on a selected row to preview, **Ctrl + Space** while typing, **Enter** to open and **Esc** to dismiss. **Ctrl + ,** opens Settings.
+4. For scans, choose **Edit text** in Preview, compare the page and transcript, then save. Recognition of handwriting, symbols and equations is imperfect.
+5. In **Settings → MCP access**, explicitly share the folders your clients may read. Copy the client configuration and restart the client.
 
-## Explore ELLA
+[Installation and shortcuts](docs/Quickstart.md) · [MCP configurations](docs/MCP.md) · [Verification](docs/Verification.md)
 
-- **Home** is a place to ask ELLA, search the library, or reopen a recent chat. The animated orb follows the Reduce motion setting.
-- **Assistant** supports everyday chat without indexed documents. Choose **Library** for source-backed answers, or **Auto** to let ELLA choose. Citations link to the original passage. Conversations persist across restarts, and memory suggestions require review before ELLA uses them.
-- **Library** indexes local folders and supports search, previews, annotations, collections, favorites, and source-linked Markdown notes.
-- **Workspace** stores the active project, linked sources, tasks, decisions, artifacts and reports. Each named project has its own chats and approved memories. Use the task menu to review a LocalForge import. Draft creation, planning and running are separate decisions.
-- **Routines** schedules local notices while the application is open. Missed slots are coalesced on restart.
-- **File tools** previews file changes and new documents. **Connections** offers local drafts and read-only searches with destination-specific review.
-- **Settings** includes appearance, provider setup, assistant preferences, memory review, and backup and restore.
+## What gets indexed
 
-| Assistant | Library |
+| File | Searchable information and location |
 | --- | --- |
-| ![Assistant conversation with a citation](docs/screenshots/assistant.png) | ![Library grid with sample documents](docs/screenshots/library.png) |
+| PDF | Embedded text, properties and optionally OCR, by page |
+| DOCX | Paragraphs and tables in the main document, plus core properties |
+| PPTX | Slide text in presentation order and core properties |
+| Markdown, TXT and `.ellanote` | Text passages, headings, line numbers and supported frontmatter |
+| PNG, JPEG, WebP, BMP, TIFF | Local OCR with a separate record per TIFF page |
+| Obsidian vault | Markdown, headings, aliases, tags, wikilinks, backlinks and supported files in the vault, including embeds |
 
-| Workspace | Settings |
-| --- | --- |
-| ![Workspace board with three task columns](docs/screenshots/workspace.png) | ![Appearance settings with theme and motion controls](docs/screenshots/settings.png) |
+The Office readers handle modern Open XML files. Convert legacy `.doc` and `.ppt` files to DOCX or PPTX first. Images embedded inside Office archives are outside the OCR pipeline. Password-protected and damaged files may only be searchable by name. Preview uses the indexed page, slide or passage. External applications determine whether they can jump to a location. ELLA passes page numbers to recognized PDF handlers. Vault Markdown opens through Obsidian's URI handler.
 
-Screenshots were captured in the Windows app using fictional conversations, documents, and tasks.
+## Local behavior
 
-## Assistant providers
+- The indexer runs at startup and on changes. A 45-second reconciliation check covers nested edits and missed notifications. File size, modification time and identity let unchanged files skip extraction. **Refresh** checks immediately. **Rescan all** reprocesses unchanged files too.
+- A content hash collapses identical results. OCR edits apply to identical copies in the same folder source. A rename preserves corrections. Changing the file's bytes creates a new revision.
+- Automatic OCR covers photos, image-only pages and mixed PDFs containing raster images. Thorough mode renders every PDF page and can also find digital ink. Review the transcript before relying on values.
+- Choose local folders. ELLA skips hidden/system entries, junctions, symlinks, hard-linked files, temporary Office files and its own index. A separately selected child folder stays independent of the parent's sharing settings.
+- The per-user profile at `%LOCALAPPDATA%\ELLA Search` contains the index text, file paths, settings and corrections. It is ordinary local data, accessible to programs with your account permissions. Use Windows device protection as appropriate. The uninstaller preserves this profile. Removing a source deletes its index records and corrections.
+- ELLA does not upload documents. A connected MCP client may forward tool output to its provider. Review approvals in Settings. Revoking access blocks future requests, including those in an open session.
 
-- **Local** runs managed Qwen or uses a configured loopback endpoint. It can work offline after setup. A local failure stays local.
-- **Hybrid** is opt-in through the signed-in Codex CLI. Astra can receive an eligible standalone question and a draft for planning and review. Library passages, saved memories, previous chat messages, and preferences stay local. ELLA labels local fallback after Hybrid failure.
-- **Direct cloud** is optional and limited to eligible standalone Chat. Windows protects its stored credential.
+## Development and licensing
 
-## Build on Windows
-
-Use Qt 6.11.1 with MinGW 13.1 x64, CMake, and Python 3.12 with uv. From the repository root, with the Qt toolchain on your PATH:
-
-~~~powershell
-./scripts/check.ps1 -Component All
-~~~
-
-The development executable is `build-dev\appSecondBrain.exe`. Use the isolated [offline verification steps](docs/implementation-report.md#windows-setup-and-reproducibility) while live validation is deferred. See the [Windows developer setup](docs/developer-setup-windows.md) for prerequisites and deployment.
-
-### After separate live authorization
-
-To install managed Qwen, run the setup script and select **Local model** under **Settings → AI & Models**. The optional artifacts are stored under `tools/local-ai/`.
-
-~~~powershell
-./scripts/setup-local-qwen.ps1
-./scripts/setup-local-qwen.ps1 -VerifyOnly
-~~~
-
-Try **“Hi, ELLA”** from Home. Add a source and select **Library** in Assistant for a cited answer. Use **Settings → Assistant preferences** to adjust tone and review memory.
-
-## Development
-
-The C++/Qt/QML desktop app owns the library, citation validation, and chat storage. The Python package under `engine/` contains LocalForge, with its own CLI, MCP server, orchestration, and offline tests. Workspace simulation exercises the interface without running a real project. Real execution connects to an existing authenticated LocalForge project and requires explicit authorization.
-
-- [Architecture](docs/architecture.md)
-- [Roadmap](docs/roadmap.md)
-- [Phase 1 implementation brief](docs/phase-1-intelligence-sol.md)
-- [Development progress and verification](progress.md)
-- [Engine documentation](engine/docs)
-
-ELLA is licensed under Apache 2.0. Dependencies and optional models retain their respective licenses. [Third-party notices](docs/THIRD-PARTY-NOTICES.md)
+See [Development](docs/Development.md) for tests and packaging. ELLA is distributed under [Apache-2.0](LICENSE). Bundled software and OCR weights have their own [license notices](packaging/licenses/NOTICE.txt).

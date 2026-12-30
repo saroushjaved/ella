@@ -1,0 +1,30 @@
+ELLA uses the Apache License, Version 2.0. Its LICENSE.txt is in the app folder.
+The following are separate upstream works. Their licenses continue to apply.
+
+Python 3.13.17 is from the Python Software Foundation. See runtime/LICENSE.txt.
+https://www.python.org/downloads/release/python-31317/
+
+Qt, PySide6 Essentials and Shiboken6 6.9.3 are dynamically linked under LGPLv3.
+Copyright The Qt Company Ltd. and other contributors. LGPLv3 and GPLv3 texts
+are supplied here in qt/. The DLLs and bindings are separate, unmodified files.
+You may replace or relink them with compatible modified versions. Reverse
+engineering for debugging modifications of LGPL components is permitted.
+Corresponding upstream source for Qt Base, Qt for Python and Shiboken is at
+https://download.qt.io/archive/qt/6.9/6.9.3/submodules/
+https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.9.3-src/
+https://code.qt.io/cgit/pyside/pyside-setup.git/tag/?h=v6.9.3
+https://code.qt.io/cgit/qt/qtbase.git/tag/?h=v6.9.3
+
+RapidOCR 3.10.1 and PP-OCRv6 detection/recognition and PP-OCR mobile
+orientation models are distributed under Apache-2.0. Copyright RapidOCR Authors,
+Baidu and the applicable PaddleOCR rights holders. Model attribution and
+licensing are in runtime/Lib/site-packages/rapidocr-3.10.1.dist-info/licenses/.
+https://github.com/RapidAI/RapidOCR
+https://github.com/PaddlePaddle/PaddleOCR
+
+See windows.lock for exact wheel versions and hashes. License notices for
+NumPy, OpenCV, ONNX Runtime, PDFium, Pillow and supporting packages are included
+under runtime/Lib/site-packages/ in their package or .dist-info directories.
+The original wheels and corresponding sources are available from https://pypi.org/.
+Visual C++ runtime files are supplied by the Python and Qt distributions.
+The launcher uses MinGW-w64. NSIS builds the installer. Notices are included.
